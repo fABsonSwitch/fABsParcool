@@ -8,6 +8,20 @@ The client in `src/` exports `ll_mod_load`. The package check reads the `PARCOOL
 
 The version in `xmake.lua` and `lip.toml` must match. The loader writes the resolved client manifest into `bin/fABsParcool/`. ModMenuBE is optional. The launcher preserves `mods/fABsParcool/config/parcool.json`. Keep the filename in sync with the client and packaging tests if settings storage changes.
 
+## Grappling hook checks
+
+With JDK 21 or later and MSVC on PATH, run these from the project root. The first test calls the supplied ParCool 4.0.2.0 JAR for reference values using a small vector implementation. The second checks targeting and flight against simulated block contacts. Neither test requires launching a world.
+
+```powershell
+python -B tests/grapple/reference.py "$env:PARCOOL_JAR"
+foreach ($name in 'GrapplePhysicsTests','GrappleTests') {
+    cl /nologo /std:c++20 /EHsc /W4 /WX /O2 "tests/$name.cpp" "/Fobuild/motion/$name.obj" "/Febuild/motion/$name.exe"
+    if ($LASTEXITCODE) { throw "$name failed to compile" }
+    & "./build/motion/$name.exe"
+    if ($LASTEXITCODE) { throw "$name failed" }
+}
+```
+
 ## Build
 
 Use a Visual Studio x64 developer PowerShell session with the Windows SDK, C++ tools, clang-cl, xmake and Python 3.11 or newer. Run from the project root. For an offline build, first run the following with the path to a prepared SDK cache.
