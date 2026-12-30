@@ -14,7 +14,7 @@ With JDK 21 or later and MSVC on PATH, run these from the project root. The firs
 
 ```powershell
 python -B tests/grapple/reference.py "$env:PARCOOL_JAR"
-foreach ($name in 'GrapplePhysicsTests','GrappleGeometryTests','GrappleTests') {
+foreach ($name in 'GrapplePhysicsTests','GrappleGeometryTests','GrappleTests','GrappleInputTests') {
     cl /nologo /std:c++20 /EHsc /W4 /WX /O2 "tests/$name.cpp" "/Fobuild/motion/$name.obj" "/Febuild/motion/$name.exe"
     if ($LASTEXITCODE) { throw "$name failed to compile" }
     & "./build/motion/$name.exe"
@@ -42,12 +42,12 @@ xmake -r -j 2
 python -B tools/package.py
 ```
 
-The source checks work before the client is built. Packaging requires the actual compiled mod. The ZIP contains only `fABsParcool/manifest.json`, `fABsParcool/fABsParcool.dll` and `fABsParcool/fABsParcool.jpg`. The checksum sits alongside the ZIP. Use `--out-dir build/another-test` for a changed build of the same version to preserve earlier bytes.
+The source checks work before the client is built. Packaging requires the compiled mod and `PARCOOL_JAR`. The ZIP contains the manifest, DLL, logo and linked behaviour and resource packs under `fABsParcool/`. Packaging converts the two hook recipes, names and sprites from the verified local JAR. The JAR stays outside the archive. Verification checks pack identities, versions, dependencies and contents without the JAR. The checksum sits alongside the ZIP. Use `--out-dir build/another-test` for a changed build of the same version to preserve earlier bytes.
 
 ## Verify the staged download
 
 ```powershell
-$version = '0.1.0-dev.17'
+$version = '0.1.0-dev.18'
 $archive = (Resolve-Path "build/dist/fABsParcool-$version-client.zip").Path
 python -B tools/package.py --verify $archive
 $env:PARCOOL_TEST_ZIP = $archive

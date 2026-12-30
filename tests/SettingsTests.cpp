@@ -88,7 +88,8 @@ void exercise(fs::path const& folder) {
     auto file = folder/"parcool.json";
     check(start(folder) && current()==Config{} && fs::exists(file), "fresh settings");
     auto doc = Json::parse(readText(file));
-    check(doc.size()==37 && doc.at("menuKey")==VK_END && doc.at("fastMove")==VK_LCONTROL && doc.at("enabled")==true &&
+    check(doc.size()==38 && doc.at("grapple")==true &&
+          doc.at("menuKey")==VK_END && doc.at("fastMove")==VK_LCONTROL && doc.at("enabled")==true &&
           doc.at("hangDown")==true && doc.at("poleClimb")==true && doc.at("slideDown")==true &&
           doc.at("hangKey")==VK_OEM_1 && doc.at("climbUp")==true && doc.at("hangOn")==true && doc.at("castaway")==true &&
           doc.at("dive")==true && doc.at("skydive")==true && doc.at("hideInBlock")==true &&
@@ -105,7 +106,7 @@ void exercise(fs::path const& folder) {
     storeText(file,R"({"future":{"data":[1,2]},"fastRun":false})");
     check(start(folder) && !current().fastRun && current().fastSwim,"load missing fields with defaults");
     auto api=callbacks();
-    check(configure(api) && switches.size()==30 && sliders.size()==2 && buttons.size()==3 && commit,
+    check(configure(api) && switches.size()==31 && sliders.size()==2 && buttons.size()==3 && commit,
           "ModMenuBE controls");
     for (auto const& [key, option] : switches) {
         auto startValue=option.get();
@@ -186,6 +187,9 @@ void exercise(fs::path const& folder) {
     switches.at("hangOn").set(0);
     check(!current().hangOn && !current().castaway && current().crawl,"grab and castaway switches");
     check(current().hangDown && current().poleClimb && current().slideDown,"shared grab defaults in older settings");
+    check(current().grapple,"existing settings enable the hook");
+    switches.at("grapple").set(0);
+    check(!current().grapple && current().hangDown,"hook does not interfere with grab");
     switches.at("hangDown").set(0);
     check(!current().hangDown && current().poleClimb && current().slideDown,"independent hang down");
     switches.at("poleClimb").set(0);
@@ -283,7 +287,7 @@ int main() {
         if (!fs::create_directory(folder)) return 2;
         parcool::settings::exercise(folder);
         if (!fs::remove(folder)) return 3;
-        std::cout<<"PASS ParCool settings, 30 toggles, 5 bindings, 2 sliders, 3 buttons, persistence and invalid input\n";
+        std::cout<<"PASS ParCool settings, 31 toggles, 5 bindings, 2 sliders, 3 buttons, persistence and invalid input\n";
         return 0;
     } catch (std::exception const& error) {
         std::cerr<<"FAIL "<<error.what()<<'\n';

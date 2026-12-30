@@ -79,6 +79,7 @@ Toggle toggles[]{
     {"hangDown", "Hang down", "Hold the grab key in midair under a horizontal bar to hang and swing.", &Config::hangDown},
     {"poleClimb", "Pole climb", "Face a pole and hold the grab key. Move toward it to climb or away to descend.", &Config::poleClimb},
     {"slideDown", "Slide down", "Hold the grab key while falling beside a wall to slow your descent.", &Config::slideDown},
+    {"grapple", "Grappling hook", "With a hook in hand, press Attack to fire or detach. Hold Use to reel in or Sneak to let out rope. Jump to release with a boost.", &Config::grapple},
     {"superSprint", "Super sprint", "Allow actions that depend on sprint timing. Fast run controls your speed.", &Config::superSprint},
     {"enableActionsWithSprint", "Use regular sprint for actions",
      "Use regular sprint instead of fast run for super sprint timing.", &Config::enableActionsWithSprint},

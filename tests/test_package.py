@@ -80,6 +80,31 @@ class ClientPackage(unittest.TestCase):
                 self.assertEqual(archive.read(client.NAME+"/"+name),
                                  (ROOT / "bin" / client.NAME / name).read_bytes())
 
+    @unittest.skipUnless(os.environ.get("PARCOOL_TEST_ZIP"), "provide the compiled client ZIP for release checks")
+    def test_reject_bad_equipment(self):
+        eq = client.equipment
+        with ZipFile(os.environ["PARCOOL_TEST_ZIP"]) as archive:
+            staged = {name: archive.read(client.NAME+"/"+name) for name in client.CONTENTS}
+        for target, replacement, problem in (
+            (eq.BP+"items/hook.json", None, "ZIP layout"),
+            (eq.BP+"manifest.json", eq.manifest(eq.BP, "0.0.0"), "pack identity"),
+            (eq.RP+"manifest.json", eq.manifest(eq.RP, "0.0.0"), "pack identity"),
+            (eq.RP+"textures/items/parcool/hook.png", b"bad", "equipment sprite"),
+            (eq.BP+"recipes/grappling_hook.json", b"{}", "verified conversion"),
+            (eq.RP+"texts/en_US.lang", b"bad", "verified conversion"),
+        ):
+            with self.subTest(target=target):
+                raw = BytesIO()
+                with ZipFile(raw, "w") as z:
+                    for name, data in staged.items():
+                        if name == target:
+                            if replacement is None:
+                                continue
+                            data = replacement
+                        z.writestr(client.NAME+"/"+name, data)
+                with self.assertRaisesRegex(ValueError, problem):
+                    client.verify_bytes(raw.getvalue(), self.root)
+
 
 if __name__ == "__main__":
     unittest.main()

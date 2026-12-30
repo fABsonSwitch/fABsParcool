@@ -3,12 +3,15 @@ import argparse
 from hashlib import sha256
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import re
 from string import Template
 import struct
 import tomllib
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
+
+import equipment
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "fABsParcool"
@@ -17,7 +20,7 @@ LOGO = NAME + ".jpg"
 ART_SHA = "491e67f3e3dd44f4372436dc3893b253ef290f9aef96e0cc091e498107c3d2a6"
 REPO = "github.com/fABsonSwitch/" + NAME
 DEST = "mods/" + NAME + "/"
-CONTENTS = ("manifest.json", DLL, LOGO)
+CONTENTS = ("manifest.json", DLL, LOGO, *equipment.names())
 
 
 def require(ok, reason):
@@ -102,6 +105,7 @@ def verify_bytes(raw, root=ROOT):
         files = {name: archive.read(NAME+"/"+name) for name in CONTENTS}
     require(json.loads(files["manifest.json"]) == manifest, "built manifest differs from source")
     require(files[LOGO] == icon, "packaged JPEG differs from source")
+    equipment.validate(files, version)
     check_binary(files[DLL], version)
     return sha256(raw).hexdigest()
 
@@ -116,8 +120,17 @@ def verify(path, root=ROOT):
 
 
 def package(root=ROOT, output=None):
-    _, filename, _, _ = metadata(root)
+    version, filename, _, _ = metadata(root)
     folder = root / "bin" / NAME
+    require((folder / DLL).is_file(), "build the real client first")
+    jar = os.environ.get("PARCOOL_JAR")
+    require(jar, "Set PARCOOL_JAR to the local ParCool 4.0.2.0 JAR")
+    assets = equipment.generate(jar, version)
+    equipment.validate(assets, version)
+    for name, data in assets.items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
     stream = BytesIO()
     with ZipFile(stream, "w") as archive:
         for name in CONTENTS:

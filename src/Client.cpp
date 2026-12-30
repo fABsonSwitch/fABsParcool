@@ -11,6 +11,7 @@
 #include "HideAdapter.h"
 #include "LedgeAdapter.h"
 #include "BarAdapter.h"
+#include "GrappleAdapter.h"
 #include "mc/world/phys/AABB.h"
 #include "mc/world/actor/ActorDamageSource.h"
 #include "mc/world/actor/ActorHurtResult.h"
@@ -101,6 +102,7 @@ struct Host {
     float chargeDelta{},launchY{};
     bool clearFall{};
     bool alongWall{};
+    bool hookMotion{};
     SlideDown::Host sliding{};
     bool slideStart{};
     std::optional<obstacle::Vector> ledgePoint;
@@ -110,6 +112,7 @@ struct Host {
 
 void resetMotion(){
     motion.reset();
+    hook::reset();
     sprint.reset();
     charge.reset();
     leap.reset();
@@ -158,6 +161,7 @@ void keyboard(ll::event::KeyInputEvent& e) {
     int code=e.keyCode();
     bool down=e.isDown();
     if(!down){
+        hook::key(code,false);
         if(ownsKey(code,held,false))held=0;
         if(code==crawlHeld)crawlHeld=0;
         if(code==dodgeHeld)dodgeHeld=0;
@@ -172,6 +176,7 @@ void keyboard(ll::event::KeyInputEvent& e) {
     if(!client || !client->getMouseGrabbed() || !client->isInGameInputEnabled())return;
     auto cfg=settings::current();
     if(!cfg.enabled)return;
+    if(hook::key(code,true)){e.cancel();return;}
     if(code && code==cfg.menuBinding(full)){
         if(!menuHeld.exchange(code))hud::open();
         e.cancel();
@@ -225,6 +230,7 @@ void local(LocalPlayer& p) {
             dodge::reset();
             fall::reset();
             host.control=false;
+            hook::reset();
             crawl::setSkydive(false);
         }
         return;
@@ -323,7 +329,12 @@ void local(LocalPlayer& p) {
         host.ledgePoint.reset();
         host.alongWall=false;
         host.chargeDelta=0;
-        if(takeoff && canCharge && charge.doing){
+        auto rope=hook::local(p,{cfg.grapple && input.enabled && !inCover && !input.fallFlying,
+                                 !wasOnLedge && !horizontal.doing && !descent.doing,
+                                 jump && !previousJump,shift,input.inFluid,forward,left});
+        bool const onRope=rope.active || rope.velocity.has_value();
+        host.hookMotion=false;
+        if(takeoff && canCharge && charge.doing && !onRope){
             auto extra=charge.onJump();
             if(extra>0){
                 impulse={true,false,0,v.y+float(extra),0};
@@ -338,7 +349,8 @@ void local(LocalPlayer& p) {
             impulse={true,true,float(wall.x),float(wall.y),float(wall.z)};
             host.chargeDelta=0;
         }
-        host.clearFall=wall.jumped;
+        host.clearFall=wall.jumped || rope.attached;
+        if(rope.attached)p.setFallDistance(0.f);
         sprint.step(input,motion,cfg.enableActionsWithSprint,cfg.superSprint);
         auto attr=p.getAttribute(::SharedAttributes::MOVEMENT_SPEED());
         float velocity=attr.mPtr?float(attr.mPtr->mCurrentValue):0.f;
@@ -347,7 +359,7 @@ void local(LocalPlayer& p) {
         vault.local(p,input,motion,sprint,velocity,sprint.doing?variant():0,cfg.vault && has(Skill::Vault)
                     && !wall.jumped && !wall.ran);
         horizontal.step(input,motion,sprint,downDodge,wall.jumped,
-                        cfg.horizontalWallRun && has(Skill::HorizontalWallRun) && !vault.doing && !wall.ran && !dive.doing,
+                        cfg.horizontalWallRun && has(Skill::HorizontalWallRun) && !vault.doing && !wall.ran && !dive.doing && !onRope,
                         [&]{
                             try{return Wall::sample(p,false,true);}
                             catch(...){return Wall::Frame{};}
@@ -389,7 +401,7 @@ void local(LocalPlayer& p) {
                                clearAhead?variant():0,canTrick);
         jumps.strideMirror=trick.strideMirror;
         bool const canCrawl=cfg.crawl && has(Skill::Crawl);
-        bool const grabAllowed=input.enabled && !inCover && !dive.doing && !impulse.active &&
+        bool const grabAllowed=input.enabled && !inCover && !dive.doing && !impulse.active && !onRope &&
             !p.isCrawling() && !crawl::doing() && !vault.doing && !horizontal.doing &&
             (!(downGrab || wasOnLedge) || !p.isUnderLiquid(SharedTypes::v1_26_20::MaterialType::Lava));
         Ledge::Keys grab{downGrab,jump,backwardDown,wall.jumped,
@@ -513,6 +525,13 @@ void local(LocalPlayer& p) {
         jumps.chargeJump=charge.finished && charge.jumpTriggered;
         jumps.oldCharge=charge.progress(0);
         jumps.charge=charge.progress(1);
+        if(rope.velocity && (rope.attached || (!impulse.active && !landing.active && !slide.doing && !dodgeState.doing))){
+            auto const& d=*rope.velocity;
+            impulse={true,true,float(d[0]),float(d[1]),float(d[2])};
+            host.hookMotion=true;
+            host.alongWall=false;
+            host.chargeDelta=0;
+        }
         grounded=input.enabled && input.onGround && !takeoff && !impulse.active;
         if(impulse.active)impulse.apply(p);
         if(impulse.active || landing.active || slide.doing || dodgeState.doing){
@@ -574,7 +593,9 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         host.alongWall=false;
         if(control && host.clearFall)setFallDistance(0.f);
         host.clearFall=false;
-        if(control && (step.horizontal || step.active) && !isFlying() && !isGliding() && !isInWater()){
+        bool const hookStep=host.hookMotion;
+        host.hookMotion=false;
+        if(control && (step.horizontal || step.active) && !isFlying() && !isGliding() && (hookStep || !isInWater())){
             auto& delta=*mBuiltInComponents->mStateVectorComponent->mPosDelta;
             if(wallStep){
                 // Integrated simulation may already be one tick ahead.
@@ -639,6 +660,18 @@ public:
             auto& bus=ll::event::EventBus::getInstance();
             keys=bus.emplaceListener<ll::event::KeyInputEvent>(keyboard,ll::event::EventPriority::Low);
             clicks=bus.emplaceListener<ll::event::MouseInputEvent>([](ll::event::MouseInputEvent& e){
+                auto button=e.actionButtonId();
+                if(active && button>=1 && button<=5 && button!=4){
+                    int code=int(button)-100;
+                    if(!e.buttonData())hook::key(code,false);
+                    else if(accept && !e.isCancelled() && !hud::visible()){
+                        auto c=ll::service::getClientInstance();
+                        if(c && c->getMouseGrabbed() && c->isInGameInputEnabled() && hook::key(code,true)){
+                            e.cancel();
+                            return;
+                        }
+                    }
+                }
                 if((!cover::active() && !holdingLedge) || !e.buttonData() ||
                    (e.actionButtonId()!=1 && e.actionButtonId()!=2))return;
                 auto c=ll::service::getClientInstance();
