@@ -25,7 +25,7 @@ template<class T> struct Widget {
 std::map<std::string, Widget<int>> switches;
 std::map<std::string, Widget<double>> sliders;
 std::map<std::string, Api::Action> buttons;
-Widget<int64_t> binding, shortcut, crawlShortcut, dodgeShortcut;
+Widget<int64_t> binding, shortcut, crawlShortcut, dodgeShortcut, hangShortcut;
 Api::Action commit{};
 
 Api callbacks() {
@@ -45,6 +45,10 @@ Api callbacks() {
             constexpr char menu[] = "F\0V\0C\0F17\0F18\0Unbound\0";
             if (std::memcmp(choices, menu, sizeof(menu))) return 0;
             crawlShortcut = {get, set, data};
+        } else if (std::string_view(key) == "hangKey") {
+            constexpr char menu[] = "Semicolon (US/UK)\0Minus\0Equals\0F21\0F22\0Unbound\0";
+            if (std::memcmp(choices, menu, sizeof(menu))) return 0;
+            hangShortcut = {get, set, data};
         } else if (std::string_view(key) == "dodgeKey") {
             constexpr char menu[] = "Backtick (US)\0Comma\0Period\0R\0F19\0F20\0Unbound\0";
             if (std::memcmp(choices, menu, sizeof(menu))) return 0;
@@ -84,7 +88,9 @@ void exercise(fs::path const& folder) {
     auto file = folder/"parcool.json";
     check(start(folder) && current()==Config{} && fs::exists(file), "fresh settings");
     auto doc = Json::parse(readText(file));
-    check(doc.size()==30 && doc.at("menuKey")==VK_END && doc.at("fastMove")==VK_LCONTROL && doc.at("enabled")==true &&
+    check(doc.size()==37 && doc.at("menuKey")==VK_END && doc.at("fastMove")==VK_LCONTROL && doc.at("enabled")==true &&
+          doc.at("hangDown")==true && doc.at("poleClimb")==true && doc.at("slideDown")==true &&
+          doc.at("hangKey")==VK_OEM_1 && doc.at("climbUp")==true && doc.at("hangOn")==true && doc.at("castaway")==true &&
           doc.at("dive")==true && doc.at("skydive")==true && doc.at("hideInBlock")==true &&
           doc.at("wallJump")==true && doc.at("wallRun")==true && doc.at("horizontalWallRun")==true &&
           doc.at("dodge")==true && doc.at("vault")==true &&
@@ -99,7 +105,7 @@ void exercise(fs::path const& folder) {
     storeText(file,R"({"future":{"data":[1,2]},"fastRun":false})");
     check(start(folder) && !current().fastRun && current().fastSwim,"load missing fields with defaults");
     auto api=callbacks();
-    check(configure(api) && switches.size()==24 && sliders.size()==2 && buttons.size()==3 && commit,
+    check(configure(api) && switches.size()==30 && sliders.size()==2 && buttons.size()==3 && commit,
           "ModMenuBE controls");
     for (auto const& [key, option] : switches) {
         auto startValue=option.get();
@@ -164,6 +170,28 @@ void exercise(fs::path const& folder) {
     check(!current().wallRun && current().horizontalWallRun,"independent vertical wall run toggle");
     switches.at("horizontalWallRun").set(0);
     check(!current().horizontalWallRun,"horizontal wall run off");
+    check(hangShortcut.get()==0,"default grab key");
+    int nextHang=0;
+    for(int code:{VK_OEM_1,VK_OEM_MINUS,VK_OEM_PLUS,VK_F21,VK_F22,0}){
+        hangShortcut.set(nextHang);
+        check(current().hangKey==code && hangShortcut.get()==nextHang,"grab key remap");
+        ++nextHang;
+    }
+    hangShortcut.set(2);
+    hangShortcut.set(6);
+    check(current().hangKey==VK_OEM_PLUS,"invalid grab index");
+    switches.at("climbUp").set(0);
+    check(!current().climbUp && current().castaway && current().hangOn,"climb independent");
+    switches.at("castaway").set(0);
+    switches.at("hangOn").set(0);
+    check(!current().hangOn && !current().castaway && current().crawl,"grab and castaway switches");
+    check(current().hangDown && current().poleClimb && current().slideDown,"shared grab defaults in older settings");
+    switches.at("hangDown").set(0);
+    check(!current().hangDown && current().poleClimb && current().slideDown,"independent hang down");
+    switches.at("poleClimb").set(0);
+    check(!current().poleClimb && current().slideDown,"independent pole climb");
+    switches.at("slideDown").set(0);
+    check(!current().slideDown && current().slide && current().hangKey==VK_OEM_PLUS,"wall slide keeps slide and grab key");
     switches.at("skydive").set(0);
     switches.at("hideInBlock").set(0);
     check(!current().hideInBlock && current().crawl==doc.at("crawl").get<bool>(),"hide off independently");
@@ -233,6 +261,8 @@ void exercise(fs::path const& folder) {
                      R"({"dodge":"off"})", R"({"vault":0})",
                      R"({"wallJump":"false"})", R"({"wallRun":1})", R"({"horizontalWallRun":0})",
                      R"({"dive":1})", R"({"skydive":0})", R"({"hideInBlock":1})",
+                     R"({"hangOn":1})", R"({"climbUp":0})", R"({"castaway":1})", R"({"hangKey":2})",
+                     R"({"hangDown":1})", R"({"poleClimb":null})", R"({"slideDown":"true"})",
                      R"({"menuKey":76})", R"({"menuKey":77})", R"({"menuKey":119})", R"({"menuKey":80})",
                      R"({"fastMove":162.0})", R"({"fastMove":4294967458})", R"({"enabled":"off"})",
                      R"({"hudX":0.4})", R"({"hudX":0,"hudY":2})", R"({"hudX":true,"hudY":0})"}) {
@@ -253,7 +283,7 @@ int main() {
         if (!fs::create_directory(folder)) return 2;
         parcool::settings::exercise(folder);
         if (!fs::remove(folder)) return 3;
-        std::cout<<"PASS ParCool settings, 24 toggles, 4 bindings, 2 sliders, 3 buttons, persistence and invalid input\n";
+        std::cout<<"PASS ParCool settings, 30 toggles, 5 bindings, 2 sliders, 3 buttons, persistence and invalid input\n";
         return 0;
     } catch (std::exception const& error) {
         std::cerr<<"FAIL "<<error.what()<<'\n';

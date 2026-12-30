@@ -2,14 +2,18 @@
 
 #include "Pose.h"
 #include "Dive.h"
+#include "LedgeScan.h"
 #include "PoseRender.h"
+#include "PoseTraverse.h"
 
 namespace parcool::pose {
 enum class Jump : unsigned {
     Back, Front, Side, Stride, Charging, Launch, Long,
     Slide, Kong, Dash, Speed, Reverse, DodgeFront, DodgeBack, DodgeSide,
     WallJump, WallRun, Roll, Tap, Horizontal, Diving, AirDive, Entry,
-    Sky, SkyForward, SkyBack, SkyLeft, HideLow, HideTall, Count
+    Sky, SkyForward, SkyBack, SkyLeft, HideLow, HideTall,
+    Hang, HangSide, HangBack, Climb, ClimbJump, Castaway,
+    Bar, BarAcross, BarForward, BarBackward, Pole, Descent, DescentSide, Count
 };
 using JumpClips = std::array<std::span<Keys const>,unsigned(Jump::Count)>;
 
@@ -28,8 +32,38 @@ constexpr std::array<Timing,unsigned(Jump::Count)> timing{{
     {0,6,7,14,4.2f},
     {0,4,3,10,0}, {0,9,3,10,0}, {9,1,4,7,1},
     {0,8,8,10,.6f}, {}, {}, {}, // Directional clips share this clock.
-    {0,4,5,10,.5f}, {0,4,5,10,0}
+    {0,4,5,10,.5f}, {0,4,5,10,0},
+    {0,5,5,30,11}, {}, {}, // Side and back are static HangOn components.
+    {0,3,5,30,2.31f}, {22,3,5,28,1.5f}, {14,1,5,12,1},
+    {0,4,8,12,4.5f}, {}, {16,4,5,14,1}, {14,4,5,15,1.071f}, {0,3,5,12,3.8f},
+    {0,5,5,10,4.5f}, {}
 }};
+
+// HangOn.AnimationData updates once per tick. The four SimpleBlendFactors
+// interpolate independently while the body follows the interpolated wall normal.
+struct HangBlend {
+    using Factors=LedgeScan::AnimationData;
+    Factors old{}, now{};
+    float previousYaw{}, yaw{};
+    void tick(render::Jumps const& input,bool first) noexcept {
+        if (first) *this={};
+        previousYaw=first?input.ledgeYaw:yaw;
+        yaw=input.ledgeYaw;
+        old=now;
+        float wall=radians(yaw);
+        LedgeScan::HangState state{};
+        state.direction={int(std::round(-std::sin(wall))),int(std::round(std::cos(wall)))};
+        state.fullWall=input.fullWall && std::isfinite(input.ledgeLook);
+        now=LedgeScan::animation(state,input.ledgeLook,{input.ledgeDx,0,input.ledgeDz},old.movementLeft);
+    }
+    float direction(float partial) const noexcept {
+        float a=radians(previousYaw),b=radians(yaw);
+        float x=std::lerp(std::sin(a),std::sin(b),partial);
+        float z=std::lerp(std::cos(a),std::cos(b),partial);
+        if (x*x+z*z<1.e-8f) return 0;
+        return std::atan2(x,z)*(180.f/std::numbers::pi_v<float>);
+    }
+};
 
 struct JumpTrack {
     Jump action{};
@@ -75,6 +109,23 @@ struct JumpTrack {
             if (age<spec.in) ++age;
             previous=Phase::wrap(current,spec.maximum);
             current=previous+spec.rate;
+        } else if (action==Jump::Pole || action==Jump::Descent) {
+            auto const normal=action==Jump::Pole?input.pole:input.slideDown;
+            if (!normal && release<0) release=0;
+            if (normal) facing=wallYaw(normal);
+            if (age<spec.in) ++age;
+            previous=Phase::wrap(current,spec.maximum);
+            current=previous+spec.rate*(action==Jump::Pole?input.dy:std::abs(input.dy));
+        } else if (action==Jump::Bar) {
+            if (input.barAxis==HangDown::Axis::None && release<0) release=0;
+            if (age<spec.in) ++age;
+        } else if (action==Jump::Hang || action==Jump::Climb) {
+            bool const hang=action==Jump::Hang;
+            bool const active=hang?input.hanging:input.climbing && !input.climbJump;
+            if ((!active || !std::isfinite(input.ledgeYaw)) && release<0) release=0;
+            if (age<spec.in) ++age;
+            previous=hang?Phase::wrap(current,spec.maximum):current;
+            current=hang?previous+spec.rate*input.horizontalDistance:(std::min)(spec.maximum,current+spec.rate);
         } else if (action==Jump::Slide || action==Jump::Horizontal) {
             bool const wall=action==Jump::Horizontal;
             bool const active=wall ? input.horizontalWall && std::isfinite(input.horizontalYaw) : input.slide;
@@ -102,12 +153,15 @@ struct JumpTrack {
             blend=ease((float(spec.duration)-t)/float(spec.out));
         return blend>=.99f ? 1.f : blend;
     }
-    Sample sample(JumpClips const& clips,View view) const noexcept {
+    Sample sample(JumpClips const& clips,View view,HangBlend const& hang={},BarBlend const& bar={},
+                  DescentBlend const& slide={}) const noexcept {
         auto const clip=clips[unsigned(action)];
         if ((clip.empty() && action!=Jump::HideTall) || view.fallFlying || view.passenger || !view.animationEnabled ||
             (view.firstPerson && !view.fpvEnabled)) return {};
         auto at=previous+unit(view.partial)*(current-previous);
-        if (action==Jump::Slide || action==Jump::Horizontal || action==Jump::Sky || action==Jump::HideLow) at=Phase::wrap(at,rule().maximum);
+        if (action==Jump::Slide || action==Jump::Horizontal || action==Jump::Sky ||
+            action==Jump::HideLow || action==Jump::Hang || action==Jump::Bar || action==Jump::Pole || action==Jump::Descent)
+            at=Phase::wrap(at,rule().maximum);
         if (action==Jump::Diving || action==Jump::AirDive) at=rule().maximum*Dive::progress(initial,at);
         Sample result{{},weight(view.partial),!view.firstPerson};
         constexpr std::array<Bone,Count> reflected{Body,Head,LeftArm,RightArm,LeftLeg,RightLeg};
@@ -120,11 +174,11 @@ struct JumpTrack {
                 p.rotation.z=-p.rotation.z;
             }
             p.rotation=normalize(p.rotation);
-            if (action==Jump::Sky) {
-                auto lean=[&](Jump component,float amount,bool flip) {
+            if (action==Jump::Sky || action==Jump::Hang || action==Jump::Bar || action==Jump::Descent) {
+                auto lean=[&](Jump component,float amount,bool flip,float phase=-1.f) {
                     auto const layer=clips[unsigned(component)];
                     if (!(amount>0) || layer.empty()) return;
-                    auto target=channel(layer,flip?reflected[i]:Bone(i),at);
+                    auto target=channel(layer,flip?reflected[i]:Bone(i),phase<0?at:phase);
                     auto& t=target.translation;
                     auto q=normalize(target.rotation);
                     if (flip) { t.x=-t.x; q.y=-q.y; q.z=-q.z; }
@@ -136,13 +190,44 @@ struct JumpTrack {
                     auto const delta=multiply({r.w,-r.x,-r.y,-r.z},q);
                     r=multiply(r,fromIdentity(delta,amount));
                 };
-                lean(forward>0?Jump::SkyForward:Jump::SkyBack,std::abs(forward),false);
-                lean(Jump::SkyLeft,std::abs(left),left<0);
+                if (action==Jump::Sky) {
+                    lean(forward>0?Jump::SkyForward:Jump::SkyBack,std::abs(forward),false);
+                    lean(Jump::SkyLeft,std::abs(left),left<0);
+                } else if (action==Jump::Bar) {
+                    auto const t=unit(view.partial);
+                    lean(Jump::BarAcross,std::lerp(bar.oldWeight,bar.weight,t),false,bar.across.at(t,12));
+                } else if (action==Jump::Descent) {
+                    float const t=unit(view.partial);
+                    auto const blend=slide.blend(t);
+                    float const side=slide.side.at(t,6);
+                    lean(Jump::DescentSide,blend.left,false,side);
+                    if (i==LeftArm && blend.left>0)
+                        append(p,fromIdentity(mirrorBob(bob(slide.time+t)),blend.left));
+                    lean(Jump::DescentSide,blend.right,true,side);
+                    if (i==RightArm && blend.right>0)
+                        append(p,fromIdentity(bob(slide.time+t),blend.right));
+                    lean(Jump::HangBack,blend.back,false,0);
+                } else {
+                    auto blend=[&](float HangBlend::Factors::* member) {
+                        return std::lerp(hang.old.*member,hang.now.*member,unit(view.partial));
+                    };
+                    lean(Jump::Hang,blend(&HangBlend::Factors::movementLeft),true);
+                    lean(Jump::HangSide,blend(&HangBlend::Factors::leftToWall),false);
+                    lean(Jump::HangSide,blend(&HangBlend::Factors::rightToWall),true);
+                    lean(Jump::HangBack,blend(&HangBlend::Factors::backToWall),false);
+                }
             }
         }
-        bool directed=action==Jump::Slide || action==Jump::Horizontal || action==Jump::HideLow || action==Jump::HideTall ||
+        if (action==Jump::Bar) bar.swing(result.parts,unit(view.partial),bob(bar.time+unit(view.partial)));
+        bool directed=action==Jump::Descent || action==Jump::Pole || action==Jump::Bar ||
+                      action==Jump::BarForward || action==Jump::BarBackward ||
+                      action==Jump::Hang || action==Jump::Climb || action==Jump::ClimbJump ||
+                      action==Jump::Slide || action==Jump::Horizontal || action==Jump::HideLow || action==Jump::HideTall ||
                       (action>=Jump::DodgeFront && action<=Jump::DodgeSide);
-        auto const angle=.5f*radians(view.bodyYaw-(directed ? facing : view.headYaw));
+        auto const target=action==Jump::Hang ? hang.direction(unit(view.partial)) :
+            action==Jump::Bar ? bar.direction(unit(view.partial)) :
+            action==Jump::BarForward || action==Jump::BarBackward ? view.headYaw : directed ? facing : view.headYaw;
+        auto const angle=.5f*radians(view.bodyYaw-target);
         Quat yaw{std::cos(angle),0,std::sin(angle),0};
         if (action==Jump::Horizontal) {
             // This group applies the body lock before the authored clip.
@@ -187,6 +272,10 @@ inline Sample overlay(Sample base, Sample const& upper) noexcept {
 struct JumpStack {
     std::array<JumpTrack,unsigned(Jump::Count)> tracks{};
     unsigned count{};
+    HangBlend hang{};
+    BarBlend bar{};
+    DescentBlend slide{};
+    bool jumpingUp{};
 
     void step(bool grounded, render::Jumps const& input, unsigned choice, bool crawling=false) noexcept {
         unsigned kept{};
@@ -201,7 +290,7 @@ struct JumpStack {
                 if (tracks[i].action==Jump::Slide && tracks[i].release<0) sliding=true;
             if (!sliding) start(Jump::Slide,false,input);
         }
-        if (crawling) return;
+        if (crawling) { jumpingUp=false; return; }
         if (input.horizontalWall && std::isfinite(input.horizontalYaw)) {
             bool active=false;
             for (unsigned i=0;i<count;++i)
@@ -214,6 +303,34 @@ struct JumpStack {
                 if (tracks[i].action==action && tracks[i].release<0) return;
             start(action,false,input);
         };
+        if (input.hanging && std::isfinite(input.ledgeYaw)) {
+            sustain(Jump::Hang);
+            for (unsigned i=0;i<count;++i) if (tracks[i].action==Jump::Hang)
+                hang.tick(input,tracks[i].age==0);
+        } else {
+            hang.old=hang.now;
+            hang.previousYaw=hang.yaw;
+        }
+        if (!input.climbing) jumpingUp=false;
+        if (std::isfinite(input.ledgeYaw)) {
+            if (input.climbJump && !jumpingUp) {
+                start(Jump::ClimbJump,false,input);
+                jumpingUp=true;
+            } else if (input.climbing && !jumpingUp) sustain(Jump::Climb);
+        }
+        if (input.castaway) start(Jump::Castaway,false,input);
+        if (input.barAxis!=HangDown::Axis::None) sustain(Jump::Bar);
+        for (unsigned i=0;i<count;++i) if (tracks[i].action==Jump::Bar) {
+            auto& track=tracks[i];
+            float const distance=bar.tick(input,track.age==0);
+            track.previous=Phase::wrap(track.current,track.rule().maximum);
+            track.current=track.previous+track.rule().rate*distance;
+        }
+        if (input.barJump) start(input.angularSpeed>0?Jump::BarForward:Jump::BarBackward,false,input);
+        if (input.pole) sustain(Jump::Pole);
+        if (input.slideDown) sustain(Jump::Descent);
+        for (unsigned i=0;i<count;++i) if (tracks[i].action==Jump::Descent)
+            slide.tick(input,tracks[i].age==0);
         if (input.diving) sustain(input.airDive?Jump::AirDive:Jump::Diving);
         if (input.sky) sustain(Jump::Sky);
         if (input.divedIntoWater) start(Jump::Entry,false,input);
@@ -254,7 +371,7 @@ struct JumpStack {
         if (input.breakfall) start(input.roll?Jump::Roll:Jump::Tap,false,input);
     }
     Sample compose(Sample base, JumpClips const& clips, View view) const noexcept {
-        for (unsigned i=0;i<count;++i) base=overlay(base,tracks[i].sample(clips,view));
+        for (unsigned i=0;i<count;++i) base=overlay(base,tracks[i].sample(clips,view,hang,bar,slide));
         return base;
     }
 private:
@@ -278,6 +395,9 @@ private:
         if (action==Jump::Slide) track.facing=input.slideYaw;
         if (action==Jump::HideTall || action==Jump::HideLow) track.facing=input.hideYaw;
         if (action==Jump::Horizontal) track.facing=input.horizontalYaw;
+        if (action==Jump::Pole) track.facing=wallYaw(input.pole);
+        if (action==Jump::Descent) track.facing=wallYaw(input.slideDown);
+        if (action==Jump::Climb || action==Jump::ClimbJump) track.facing=input.ledgeYaw;
         if (action>=Jump::DodgeFront && action<=Jump::DodgeSide) track.facing=input.dodgeYaw;
     }
 };

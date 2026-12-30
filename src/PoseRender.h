@@ -1,6 +1,9 @@
 #pragma once
 
 #include "Dodge.h"
+#include "HangDown.h"
+#include "PoleClimb.h"
+#include "SlideDown.h"
 #include "TrickJump.h"
 #include "Vault.h"
 #include <cstdint>
@@ -29,6 +32,25 @@ struct Jumps {
     float hideYaw{};
     float diveInitial{}, divePrevious{}, diveCurrent{}, leanForward{}, leanLeft{};
     bool breakfall{}, roll{}; // Confirmed landing start only
+    bool hanging{}, fullWall{}, climbing{}, climbJump{}, castaway{};
+    float ledgeYaw{}; // Facing into the ledge. Jump and castaway are start events.
+    float ledgeLook{}, ledgeDx{}, ledgeDz{}; // Populated by the render adapter.
+    float dy{}, movementSpeed{}, tickTime{};
+    HangDown::Axis barAxis{};
+    bool barJump{};
+    float oldAngle{}, angle{}, oldAngularSpeed{}, angularSpeed{};
+    Wall::Direction pole{}, slideDown{};
+
+    void traverse(HangDown const& bar, PoleClimb const& climb, SlideDown const& descent) noexcept {
+        barAxis=bar.doing ? bar.axis : HangDown::Axis::None;
+        barJump=bar.finished && bar.jumpOff;
+        oldAngle=bar.rotation(0);
+        angle=bar.rotation(1);
+        oldAngularSpeed=bar.speedAt(0);
+        angularSpeed=bar.speedAt(1);
+        pole=climb.doing ? climb.direction : Wall::Direction{};
+        slideDown=descent.doing ? descent.direction : Wall::Direction{};
+    }
 };
 void tick(::LocalPlayer& player, bool running, bool fastSwimming, bool enabled = true, Jumps jumps = {});
 // Accepted stock skeleton edits for diagnostics. This is not a visibility test.

@@ -280,7 +280,7 @@ bool requestSlide() noexcept { return state.action.requestSlide; }
 bool pending() noexcept { return state.client.pending() || state.server.pending(); }
 
 void local(LocalPlayer& p, Input const& input, Motion const& motion,
-           bool held, bool superSprint, bool allowCrawl) noexcept {
+           bool held, bool superSprint, bool allowCrawl, bool forcedLow) noexcept {
     try {
         if (unsigned(p.getClientSubId()) != 0 || !p.hasRuntimeID()) return;
         auto const id = static_cast<std::uint64_t>(p.getRuntimeID().rawID);
@@ -300,7 +300,7 @@ void local(LocalPlayer& p, Input const& input, Motion const& motion,
             sample.enabled = eligible(p);
         state.action.step(sample, motion, keys, superSprint, allowCrawl);
         // Never start forcing a pose just because vanilla was already low.
-        state.held = held && doing();
+        state.held = (held && doing()) || (forcedLow && sample.enabled && eligible(p));
         apply(p, state.held, state.client);
 #ifndef PARCOOL_CRAWL_TEST
         clientTravel.watch(p, state.held && state.client.pending());

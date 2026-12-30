@@ -52,7 +52,12 @@ constexpr pose::JumpClips jumps{
     pose::data::wall_jump,pose::data::wall_run,pose::data::roll,pose::data::tap,
     pose::data::h_wall_run_left_to_wall,pose::data::dive,pose::data::dive,
     pose::data::dive_into_water,pose::data::skydive,pose::data::skydive_forward,
-    pose::data::skydive_back,pose::data::skydive_left,pose::data::hide_in_block_crawl,{}};
+    pose::data::skydive_back,pose::data::skydive_left,pose::data::hide_in_block_crawl,{},
+    pose::data::hang_moving_right,pose::data::hang_left_to_wall,pose::data::hang_back_to_wall,
+    pose::data::climb_up,pose::data::climb_up_jump,pose::data::castaway,
+    pose::data::hang_down_along_bar,pose::data::hang_down_orthogonal,
+    pose::data::back_flip,pose::data::front_flip,pose::data::pole_climb,
+    pose::data::slide_down_front,pose::data::slide_down_side};
 
 struct Frame {
     std::uint64_t actor{};
@@ -332,6 +337,8 @@ void tick(::LocalPlayer& p,bool running,bool fastSwimming,bool allow,Jumps event
     next.headOld=p.getInterpolatedHeadRot(0.f);
     next.head=p.getInterpolatedHeadRot(1.f);
     next.pitch=p.getRotation().x;
+    events.ledgeLook=p.getRotation().y;
+    events.tickTime=float(next.tick);
     if (auto swim=p.getEntityContext().tryGetComponent<::SwimAmountComponent>()) {
         next.swimOld=swim->mSwimAmountPrev;
         next.swim=swim->mSwimAmount;
@@ -339,7 +346,7 @@ void tick(::LocalPlayer& p,bool running,bool fastSwimming,bool allow,Jumps event
     next.fluid=p.isInWater();
     float speed=p.getSpeed();
     bool grounded=p.isOnGround();
-    bool crawling=p.isCrawling() || events.slide;
+    bool crawling=(p.isCrawling() && !events.climbing) || events.slide;
     auto requested=running==fastSwimming ? pose::Action::None :
                    running ? pose::Action::FastRun : pose::Action::FastSwim;
     std::lock_guard lock(snapshots);
@@ -353,7 +360,11 @@ void tick(::LocalPlayer& p,bool running,bool fastSwimming,bool allow,Jumps event
         next.air=last.air;
         pose::Vec delta{pos.x-last.feet.x,pos.y-last.feet.y,pos.z-last.feet.z};
         next.clock.advance(requested==next.clock.action,delta,speed);
-        if (events.horizontalWall || next.air.count)
+        events.ledgeDx=delta.x;
+        events.ledgeDz=delta.z;
+        events.dy=delta.y;
+        events.movementSpeed=speed;
+        if (events.horizontalWall || events.hanging || next.air.count)
             events.horizontalDistance=pose::horizontalProgress(delta,speed);
     } else ++epoch;
     if (requested!=pose::Action::None && (requested!=next.clock.action || next.clock.release>=0))

@@ -62,7 +62,11 @@ def convert(jar):
                  "wall_jump": 15, "wall_run": 15, "roll": 10, "tap": 10,
                  "h_wall_run_left_to_wall": 14, "dive": 10, "dive_into_water": 7,
                  "skydive": 10, "skydive_forward": 10, "skydive_back": 10, "skydive_left": 10,
-                 "hide_in_block_crawl": 10}
+                 "hide_in_block_crawl": 10,
+                 "hang_moving_right": 30, "hang_left_to_wall": 1, "hang_back_to_wall": 1,
+                 "climb_up": 30, "climb_up_jump": 28, "castaway": 12,
+                 "hang_down_along_bar": 12, "hang_down_orthogonal": 12,
+                 "pole_climb": 12, "slide_down_front": 10, "slide_down_side": 6}
         for clip, duration in clips.items():
             src = json.loads(archive.read(f"assets/parcool/mma/components/{clip}.json"))
             samples = 2 * duration + 1

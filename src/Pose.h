@@ -83,11 +83,14 @@ struct Phase {
 
 // AnimationProgresses.velocity_h caps the distance travelled at the
 // horizontal speed limit, including after a position correction.
-inline float horizontalProgress(Vec delta, float movementSpeed) noexcept {
+inline float horizontalLimit(float movementSpeed) noexcept {
     constexpr float friction = .6f;
+    return (std::max)(0.f, movementSpeed) * (.216f / (friction * friction * friction))
+         / (1.f - .91f * friction);
+}
+inline float horizontalProgress(Vec delta, float movementSpeed) noexcept {
     if (!std::isfinite(delta.x) || !std::isfinite(delta.z) || !std::isfinite(movementSpeed)) return 0;
-    float const top = (std::max)(0.f, movementSpeed) * (.216f / (friction * friction * friction))
-                    / (1.f - .91f * friction);
+    float const top = horizontalLimit(movementSpeed);
     double const x = delta.x, z = delta.z;
     return static_cast<float>((std::min)(std::sqrt(x*x+z*z), double(top)));
 }

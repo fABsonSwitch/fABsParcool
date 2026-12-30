@@ -25,7 +25,8 @@ bool pending() noexcept;
 
 // Use the previous doing() for Fast Run, then step after Super Sprint.
 // Keep ticking with disabled input during unload until pending() is false.
-void local(LocalPlayer&, Input const&, Motion const&, bool held, bool superSprint, bool allowCrawl) noexcept;
+void local(LocalPlayer&, Input const&, Motion const&, bool held, bool superSprint, bool allowCrawl,
+           bool forcedLow=false) noexcept;
 void host(ServerPlayer&, bool allowed) noexcept;
 
 // Shared movement hook, independent of the crawl pose.

@@ -9,6 +9,13 @@
 #include "HorizontalWall.h"
 #include "Dive.h"
 #include "HideAdapter.h"
+#include "LedgeAdapter.h"
+#include "BarAdapter.h"
+#include "mc/world/phys/AABB.h"
+#include "mc/world/actor/ActorDamageSource.h"
+#include "mc/world/actor/ActorHurtResult.h"
+#include "mc/world/actor/HurtParameters.h"
+#include "mc/world/item/ItemStack.h"
 #include "ll/api/event/input/MouseInputEvent.h"
 #include "ll/api/event/entity/ActorHurtEvent.h"
 #include "Obstacle.h"
@@ -55,7 +62,8 @@ namespace parcool {
 namespace {
 using Id=std::uint64_t;
 std::atomic_bool active{},accept{},full{},clientSpeed{},hostSpeed{};
-std::atomic_int held{},menuHeld{},crawlHeld{},dodgeHeld{};
+std::atomic_int held{},menuHeld{},crawlHeld{},dodgeHeld{},hangHeld{};
+std::atomic_bool holdingLedge{};
 std::mutex simulation;
 Motion motion;
 SuperSprint sprint;
@@ -67,6 +75,11 @@ Vault vault;
 Wall wall;
 HorizontalWall horizontal;
 Dive dive;
+Ledge ledgeState;
+HangDown barState;
+PoleClimb poleState;
+SlideDown descent;
+bool previousJump{};
 Dodge dodgeState;
 bool grounded{};
 int wantJump{};
@@ -88,6 +101,9 @@ struct Host {
     float chargeDelta{},launchY{};
     bool clearFall{};
     bool alongWall{};
+    SlideDown::Host sliding{};
+    bool slideStart{};
+    std::optional<obstacle::Vector> ledgePoint;
     bool control{};
     int dimension{};
 } host;
@@ -103,6 +119,12 @@ void resetMotion(){
     horizontal.reset();
     dive.reset();
     cover::reset();
+    ledgeState.reset();
+    barState.reset();
+    poleState.reset();
+    descent.reset();
+    previousJump=false;
+    holdingLedge=false;
     dodgeState.reset();
     dodge::reset();
     trick.reset();
@@ -114,7 +136,7 @@ void resetMotion(){
 }
 void clear() {
     accept=full=clientSpeed=hostSpeed=false;
-    held=menuHeld=crawlHeld=dodgeHeld=0;
+    held=menuHeld=crawlHeld=dodgeHeld=hangHeld=0;
     {
         std::lock_guard lock(simulation);
         host={};
@@ -139,6 +161,7 @@ void keyboard(ll::event::KeyInputEvent& e) {
         if(ownsKey(code,held,false))held=0;
         if(code==crawlHeld)crawlHeld=0;
         if(code==dodgeHeld)dodgeHeld=0;
+        if(code==hangHeld)hangHeld=0;
         if(code==menuHeld)menuHeld=0;
         return;
     }
@@ -155,6 +178,7 @@ void keyboard(ll::event::KeyInputEvent& e) {
     }else if(ownsKey(code,cfg.fastMove,true))held=cfg.fastMove;
     else if(code && code==cfg.crawlBinding(full))crawlHeld=code;
     else if(code && code==cfg.dodgeBinding(full))dodgeHeld=code;
+    else if(code && code==cfg.hangKey)hangHeld=code;
 }
 
 // Only the ephemeral modifier below belongs to this mod. The base attribute,
@@ -189,6 +213,15 @@ void local(LocalPlayer& p) {
             crawl::local(p,input,motion,false,false,false);
             render::Jumps inactive;
             cover::local(p,false,false,false,false,inactive);
+            ledgeState.reset();
+            barState.reset();
+            poleState.reset();
+            descent.reset();
+            host.slideStart=false;
+            host.sliding.reset();
+            previousJump=false;
+            holdingLedge=false;
+            host.ledgePoint.reset();
             dodge::reset();
             fall::reset();
             host.control=false;
@@ -205,7 +238,7 @@ void local(LocalPlayer& p) {
     bool allowed=focused && !interop::blocked(id);
     bool battle=allowed && interop::epicCombat();
     accept=allowed;
-    if(!allowed)held=crawlHeld=dodgeHeld=0;
+    if(!allowed)held=crawlHeld=dodgeHeld=hangHeld=0;
     if(allowed){
         auto layout=c.getOptions().getCurrentKeyboardRemapping();
         full=layout && layout->mKeyboardType==::KeyboardType::FullKeyboard;
@@ -216,6 +249,7 @@ void local(LocalPlayer& p) {
     float forward{},left{};
     bool shift{},jump{},downCrawl=cfg.crawlBinding(full) && crawlHeld==cfg.crawlBinding(full);
     bool forwardDown{},backwardDown{},downDodge=cfg.dodgeBinding(full) && dodgeHeld==cfg.dodgeBinding(full);
+    bool downGrab=cfg.hangKey && hangHeld==cfg.hangKey;
     if(auto move=p.getEntityContext().tryGetComponent<::MoveInputComponent>()){
         using F=::MoveInputState::Flag;
         auto down=[&](F f){return move->mRawInputState->mFlagValues->test(unsigned(f));};
@@ -261,7 +295,8 @@ void local(LocalPlayer& p) {
         input.enabled=input.enabled && host.ready;
         bool const wasHiding=cover::active();
         bool const diveLanding=input.onGround && dive.doing;
-        bool const hideEligible=input.enabled && cfg.hideInBlock && has(Skill::HideInBlock) &&
+        bool const wasOnLedge=ledgeState.controlling() || barState.doing || barState.moving || poleState.doing;
+        bool const hideEligible=input.enabled && !wasOnLedge && cfg.hideInBlock && has(Skill::HideInBlock) &&
             !input.flying && !input.fallFlying && !input.inFluid && !input.swimming &&
             !motion.exhausted && !p.isCrawling() && !crawl::doing() &&
             !p.isUnderLiquid(SharedTypes::v1_26_20::MaterialType::Lava);
@@ -273,11 +308,11 @@ void local(LocalPlayer& p) {
             input.runBlocked=true;
             wantJump=0;
         }
-        input.runBlocked=input.runBlocked || crawl::doing() || dodgeState.doing || dive.doing;
+        input.runBlocked=input.runBlocked || crawl::doing() || dodgeState.doing || dive.doing || wasOnLedge;
         host.control=input.enabled;
         auto v=p.getPosDelta();
-        bool canCharge=cfg.chargeJump && has(Skill::ChargeJump);
-        bool canLeap=cfg.longJump && has(Skill::LongJump);
+        bool canCharge=cfg.chargeJump && has(Skill::ChargeJump) && !wasOnLedge;
+        bool canLeap=cfg.longJump && has(Skill::LongJump) && !wasOnLedge;
         if(jump)wantJump=3;
         else if(wantJump>0)--wantJump;
         // Bedrock can set the launch velocity one tick before clearing onGround.
@@ -285,6 +320,7 @@ void local(LocalPlayer& p) {
                   && !input.flying && !input.fallFlying && !input.inFluid;
         Launch impulse;
         host.movement={};
+        host.ledgePoint.reset();
         host.alongWall=false;
         host.chargeDelta=0;
         if(takeoff && canCharge && charge.doing){
@@ -297,7 +333,7 @@ void local(LocalPlayer& p) {
         }
         motion.step(input);
         wall.local(p,input,motion,sprint,jump,takeoff,cfg.wallJump && has(Skill::WallJump),
-                   cfg.wallRun && has(Skill::WallRun),crawl::doing() || vault.doing || horizontal.doing);
+                   cfg.wallRun && has(Skill::WallRun),crawl::doing() || vault.doing || horizontal.doing || wasOnLedge);
         if(wall.jumped || wall.ran){
             impulse={true,true,float(wall.x),float(wall.y),float(wall.z)};
             host.chargeDelta=0;
@@ -329,7 +365,7 @@ void local(LocalPlayer& p) {
         if(vault.doing)impulse={true,true,float(vault.x),float(vault.y),float(vault.z)};
         double const dy=dive.height.update(unsigned(p.mTickCount),p.getFeetPos().y);
         dive.step(input,motion,{dy,forward,left,jump,downCrawl,
-                  takeoff,leap.started,!inCover && cfg.dive && has(Skill::Dive) && !impulse.active &&
+                  takeoff,leap.started,!inCover && !wasOnLedge && cfg.dive && has(Skill::Dive) && !impulse.active &&
                   (input.onGround || !p.isUnderLiquid(SharedTypes::v1_26_20::MaterialType::Lava)),
                   cfg.skydive && has(Skill::Skydive)},[&](bool air){return obstacle::diveClear(p,air);});
         jumps.diving=dive.doing;
@@ -352,11 +388,101 @@ void local(LocalPlayer& p) {
         jumps.trick=trick.step(input,motion,sprint,forwardDown,backwardDown,clearAhead,
                                clearAhead?variant():0,canTrick);
         jumps.strideMirror=trick.strideMirror;
-        crawl::local(p,input,motion,downCrawl,sprint.doing,!inCover && cfg.crawl && !dodgeState.doing && !horizontal.doing && !dive.doing && has(Skill::Crawl));
+        bool const canCrawl=cfg.crawl && has(Skill::Crawl);
+        bool const grabAllowed=input.enabled && !inCover && !dive.doing && !impulse.active &&
+            !p.isCrawling() && !crawl::doing() && !vault.doing && !horizontal.doing &&
+            (!(downGrab || wasOnLedge) || !p.isUnderLiquid(SharedTypes::v1_26_20::MaterialType::Lava));
+        Ledge::Keys grab{downGrab,jump,backwardDown,wall.jumped,
+            cfg.hangOn && has(Skill::HangOn) && grabAllowed && !barState.doing && !barState.moving && !poleState.doing,
+            cfg.climbUp && has(Skill::ClimbUp),cfg.castaway && has(Skill::Castaway),canCrawl,battle,
+            forward,left,p.getRotation().y,velocity};
+        Ledge::Result grip;
+        try{grip=ledge::update(p,ledgeState,input,motion,grab);}
+        catch(...){ledgeState.reset();}
+        auto const feet=p.getFeetPos();
+        auto const& vector=*p.mBuiltInComponents->mStateVectorComponent;
+        auto const& shape=p.getAABB();
+        HangDown::Frame barFrame;
+        barFrame.feet={feet.x,feet.y,feet.z};
+        barFrame.delta={vector.mPos->x-vector.mPosPrev->x,vector.mPos->y-vector.mPosPrev->y,
+                        vector.mPos->z-vector.mPosPrev->z};
+        barFrame.vy=v.y;
+        barFrame.yaw=p.getRotation().y;
+        barFrame.speed=velocity;
+        barFrame.height=shape.max.y-shape.min.y;
+        barFrame.forward=forward;
+        barFrame.left=left;
+        barFrame.held=downGrab;
+        barFrame.jumpPressed=jump && !previousJump;
+        previousJump=jump;
+        barFrame.crouching=input.slowed;
+        barFrame.allowed=cfg.hangDown && has(Skill::HangDown) && grabAllowed;
+        barFrame.blocked=ledgeState.controlling() || grip.launch || wall.jumped || poleState.doing;
+        barState.step(input,motion,barFrame,[&]{return bar::scan(p);});
+        if(barState.moving){
+            grip.hasTarget=true;
+            grip.target={feet.x+barState.x,feet.y+barState.y,feet.z+barState.z};
+        }
+        PoleClimb::Frame pole;
+        pole.feet=barFrame.feet;
+        pole.velocityY=v.y;
+        pole.forward=forward;
+        pole.left=left;
+        pole.yaw=barFrame.yaw;
+        pole.height=barFrame.height;
+        pole.width=shape.max.x-shape.min.x;
+        pole.held=downGrab;
+        pole.leftWall=wall.jumped;
+        pole.allowed=cfg.poleClimb && has(Skill::PoleClimb) && grabAllowed && !barState.doing && !descent.doing &&
+                     !grip.hasTarget && !grip.launch && !ledgeState.controlling();
+        if(pole.allowed && pole.held){
+            try{pole.direction=Wall::sample(p,false,true).direction;}
+            catch(...){pole.allowed=false;}
+        }
+        if(poleState.step(input,motion,pole,[&](int x,int y,int z){return bar::query(p,x,y,z);})){
+            grip.hasTarget=true;
+            grip.target=poleState.target;
+        }
+        bool onLedge=ledgeState.controlling() || barState.doing || barState.moving || poleState.doing;
+        bool const canDescend=grabAllowed && cfg.slideDown && has(Skill::SlideDown) &&
+            !onLedge && !grip.launch && ledgeState.exit.type!=LedgeExit::Type::Castaway;
+        descent.step(input,motion,downGrab,wall.jumped,canDescend,forward,left,velocity,[&]{
+            try{return Wall::sample(p,false,false);}catch(...){return Wall::Frame{};}
+        });
+        if(descent.doing){
+            impulse={true,true,float(descent.x),float(descent.y),float(descent.z)};
+            if(descent.started)host.slideStart=true;
+            onLedge=true;
+        }else host.slideStart=false;
+        holdingLedge=ledgeState.hanging || barState.doing || descent.doing;
+        crawl::local(p,input,motion,downCrawl,sprint.doing,!inCover && !onLedge && canCrawl &&
+                     !dodgeState.doing && !horizontal.doing && !dive.doing,grip.low);
+        if(grip.hasTarget){
+            if(ledge::move(p,grip.target))host.ledgePoint=grip.target;
+            else{ledgeState.reset();barState.reset();poleState.reset();holdingLedge=onLedge=false;}
+        }
+        if(grip.launch){
+            auto const& d=grip.velocity;
+            impulse={true,true,float(d[0]),float(d[1]),float(d[2])};
+            host.chargeDelta=0;
+            host.alongWall=false;
+        }
+        jumps.traverse(barState,poleState,descent);
+        if(ledgeState.hanging && ledgeState.contact){
+            jumps.hanging=true;
+            jumps.fullWall=ledgeState.contact->fullWall;
+        }
+        jumps.climbing=ledgeState.climbing();
+        jumps.climbJump=ledgeState.started && ledgeState.exit.type==LedgeExit::Type::Jump;
+        jumps.castaway=ledgeState.started && ledgeState.exit.type==LedgeExit::Type::Castaway;
+        if(jumps.hanging || jumps.climbing || jumps.castaway){
+            auto const d=jumps.hanging?ledgeState.contact->direction:ledgeState.exit.direction;
+            jumps.ledgeYaw=float(std::atan2(-double(d.x),double(d.z))*180./std::numbers::pi);
+        }
         slide.step(input,motion,crawl::doing(),crawl::requestSlide(),p.getRotation().y,
                    velocity,cfg.slide && has(Skill::Slide));
         dodgeState.step(input,motion,downDodge,forward,left,p.getRotation().y,velocity,
-                        cfg.dodge && has(Skill::Dodge) && !crawl::doing() && !impulse.active,battle);
+                        cfg.dodge && has(Skill::Dodge) && !crawl::doing() && !impulse.active && !onLedge,battle);
         dodge::local(p,dodgeState);
         auto landing=fall::local(id,input,motion,downDodge,cfg.breakfall && has(Skill::Breakfall),
                                 p.getRotation().y,velocity);
@@ -411,6 +537,7 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
     if(!hasRuntimeID())return;
     Id id(getRuntimeID().rawID);
     float desired{};
+    float frictionDamage{};
     {
         std::lock_guard lock(simulation);
         if(!id || !mIsHostingPlayer || host.player!=id || host.dimension!=int(getDimensionId()))return;
@@ -421,6 +548,24 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         fall::host(*this,control);
         dodge::host(*this,control);
         cover::host(*this);
+        if(control && host.ledgePoint)ledge::move(*this,*host.ledgePoint);
+        if(control && descent.doing && !isOnGround() && !isFlying() && !isGliding() && !isInWater()){
+            Wall::Frame localWall{};
+            try{localWall=Wall::sample(*this,false,false);}catch(...){}
+            if(localWall.loaded && localWall.direction){
+                if(host.slideStart){
+                    auto const& body=getAABB();
+                    host.sliding.start(descent.beginningY,body.max.y-body.min.y);
+                    host.slideStart=false;
+                }
+                auto glove=[](ItemStack const& s){return !s.isNull() && s.getTypeName()=="parcool:traceur_gloves";};
+                bool const equipped=glove(getArmor(SharedTypes::Legacy::ArmorSlot::Torso)) ||
+                    glove(getSelectedItem()) || glove(getOffhandSlot());
+                float distance=getFallDistance();
+                frictionDamage=host.sliding.tick(distance,localWall.friction,equipped);
+                setFallDistance(distance);
+            }
+        }else if(!control || !descent.doing)host.sliding.reset();
         // Local prediction carries position but not the velocity the host
         // will use on its next tick. Match only axes owned by the action.
         auto step=host.movement;
@@ -450,6 +595,15 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         }
         host.chargeDelta=0;
     }
+    // Hurt can raise synchronous callbacks. Keep them outside the movement lock.
+    if(frictionDamage>0 && !isCreative() && !isSpectator() && isAlive()){
+        ::ActorDamageSource source{SharedTypes::Legacy::ActorDamageCause::Contact,{}};
+        ::HurtParameters hit{};
+        hit.mKnockback=false;
+        hit.mIgnition=false;
+        hit.mExtraKnockbackPower=0.f;
+        hurt(source,frictionDamage,hit);
+    }
     if(active)learning::tick(*this);
     if(hostSpeed || desired>0)hostSpeed=speed(*this,desired);
 }
@@ -473,7 +627,10 @@ public:
                || !learning::registerSkill(Skill::Vault) || !learning::registerSkill(Skill::Breakfall)
                || !learning::registerSkill(Skill::WallJump) || !learning::registerSkill(Skill::WallRun)
                || !learning::registerSkill(Skill::HorizontalWallRun) || !learning::registerSkill(Skill::Dive)
-               || !learning::registerSkill(Skill::Skydive) || !learning::registerSkill(Skill::HideInBlock))
+               || !learning::registerSkill(Skill::Skydive) || !learning::registerSkill(Skill::HideInBlock)
+               || !learning::registerSkill(Skill::HangOn) || !learning::registerSkill(Skill::ClimbUp)
+               || !learning::registerSkill(Skill::Castaway) || !learning::registerSkill(Skill::HangDown)
+               || !learning::registerSkill(Skill::PoleClimb) || !learning::registerSkill(Skill::SlideDown))
                 throw std::runtime_error("Cannot register movement skills");
             if(!(dodges=dodge::start()) || !(crawls=crawl::start()))throw std::runtime_error("Cannot attach movement hooks");
             if(!(poses=render::start()) || !(falls=fall::start()))throw std::runtime_error("Cannot attach action hooks");
@@ -482,7 +639,8 @@ public:
             auto& bus=ll::event::EventBus::getInstance();
             keys=bus.emplaceListener<ll::event::KeyInputEvent>(keyboard,ll::event::EventPriority::Low);
             clicks=bus.emplaceListener<ll::event::MouseInputEvent>([](ll::event::MouseInputEvent& e){
-                if(!cover::active() || !e.buttonData() || (e.actionButtonId()!=1 && e.actionButtonId()!=2))return;
+                if((!cover::active() && !holdingLedge) || !e.buttonData() ||
+                   (e.actionButtonId()!=1 && e.actionButtonId()!=2))return;
                 auto c=ll::service::getClientInstance();
                 if(c && c->getMouseGrabbed() && c->isInGameInputEnabled())e.cancel();
             });

@@ -20,6 +20,13 @@ struct Config {
     bool dive{true};
     bool skydive{true};
     bool hideInBlock{true};
+    bool hangOn{true};
+    bool climbUp{true};
+    bool castaway{true};
+    bool hangDown{true};
+    bool poleClimb{true};
+    bool slideDown{true};
+    int hangKey{0xba}; // VK_OEM_1 on Windows
     int crawlKey{'F'};
     int dodgeKey{0xC0}; // VK_OEM_3 (backtick on US keyboards)
     int fastMove{0xA2}; // Left Control. Right Control is 0xA3, zero is unbound.

@@ -22,6 +22,7 @@ namespace fs = std::filesystem;
 constexpr Text id = "fABsParcool";
 constexpr std::array<int, 3> movementCodes{VK_LCONTROL, VK_RCONTROL, 0};
 constexpr std::array<int, 6> crawlCodes{'F', 'V', 'C', VK_F17, VK_F18, 0};
+constexpr std::array<int, 6> hangCodes{VK_OEM_1,VK_OEM_MINUS,VK_OEM_PLUS,VK_F21,VK_F22,0};
 constexpr std::array<int, 7> dodgeCodes{VK_OEM_3, VK_OEM_COMMA, VK_OEM_PERIOD, 'R', VK_F19, VK_F20, 0};
 constexpr std::array<int, 7> menuCodes{VK_END, VK_DELETE, VK_F13, VK_F14, VK_F15, VK_F16, 0};
 struct Binding {
@@ -34,6 +35,8 @@ Binding bindings[]{
      "Left Control\0Right Control\0Unbound\0", &Config::fastMove, movementCodes},
     {"crawlKey", "Crawl key", "Hold to crawl. C also copies coordinates and is unavailable in Full Keyboard Gameplay.",
      "F\0V\0C\0F17\0F18\0Unbound\0", &Config::crawlKey, crawlCodes},
+    {"hangKey", "Grab key", "Hold to grab ledges, bars or poles, or to slide down walls. Right click stays available for item use and Epic Fight guard.",
+     "Semicolon (US/UK)\0Minus\0Equals\0F21\0F22\0Unbound\0", &Config::hangKey, hangCodes},
     {"dodgeKey", "Dodge, breakfall and wall running", "Press to dodge. Hold for breakfall or horizontal wall running. TaCZ uses R for reload.",
      "Backtick (US)\0Comma\0Period\0R\0F19\0F20\0Unbound\0", &Config::dodgeKey, dodgeCodes},
     {"menuKey", "Learn actions shortcut", "Open Learn actions and Move HUD. Full Keyboard Gameplay reserves End.",
@@ -70,6 +73,12 @@ Toggle toggles[]{
     {"dive", "Dive", "Sprint and jump over a clear drop, or hold Jump while falling.", &Config::dive},
     {"skydive", "Skydive", "Press Jump during a descending dive to spread your arms. Press again to tuck in.", &Config::skydive},
     {"hideInBlock", "Hide in block", "Aim at a pair of hay bales or matching leaves. Sneak and hold Crawl to hide. Release Crawl to leave.", &Config::hideInBlock},
+    {"hangOn", "Hang on", "Hold the grab key beside a ledge. Move sideways to shimmy and release to let go.", &Config::hangOn},
+    {"climbUp", "Climb up", "Press Jump while hanging to pull yourself onto the ledge.", &Config::climbUp},
+    {"castaway", "Castaway", "Face the wall while hanging, hold Back and press Jump to spring away.", &Config::castaway},
+    {"hangDown", "Hang down", "Hold the grab key in midair under a horizontal bar to hang and swing.", &Config::hangDown},
+    {"poleClimb", "Pole climb", "Face a pole and hold the grab key. Move toward it to climb or away to descend.", &Config::poleClimb},
+    {"slideDown", "Slide down", "Hold the grab key while falling beside a wall to slow your descent.", &Config::slideDown},
     {"superSprint", "Super sprint", "Allow actions that depend on sprint timing. Fast run controls your speed.", &Config::superSprint},
     {"enableActionsWithSprint", "Use regular sprint for actions",
      "Use regular sprint instead of fast run for super sprint timing.", &Config::enableActionsWithSprint},
