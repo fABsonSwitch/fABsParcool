@@ -1,5 +1,5 @@
 #pragma once
-#include "GrappleTarget.h"
+#include "GrappleRope.h"
 
 namespace parcool::grapple {
 
@@ -12,13 +12,6 @@ struct Input {
     bool held{}, attackPressed{}, jumpPressed{}, use{}, sneak{};
     bool fluid{}, passenger{}, fallFlying{}, flying{}, spectator{}, grounded{};
     bool horizontalCollision{}, verticalCollision{}, anchorGone{};
-};
-
-struct Rope {
-    Point anchor{}, pivot{};
-    double total{}, wrapped{};
-    double freeLength() const { return std::max(.6,total-wrapped); }
-    void setFree(double d) { total=wrapped+std::max(.6,d); }
 };
 
 struct Grapple {

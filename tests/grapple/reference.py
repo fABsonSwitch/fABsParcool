@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from geometry import sources
 
 HERE = Path(__file__).resolve().parent
 OUTPUT = HERE.parents[1] / "build/motion/grapple.txt"
@@ -24,16 +25,19 @@ def main():
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUTPUT.parent) as temp:
         subprocess.run([javac, "-proc:none", "-classpath", jar, "-d", temp,
-                        HERE / "Vec3.java", HERE / "Reference.java"], check=True)
-        result = subprocess.run([java, "-cp", os.pathsep.join((temp, str(jar))), "Reference"],
-                                stdout=subprocess.PIPE, check=True)
-        rows = result.stdout.splitlines()
-        if len(rows) != 4096 or any(len(row.split()) != 35 for row in rows):
-            raise ValueError("Unexpected reference output")
-        staged = Path(temp) / "grapple.txt"
-        staged.write_bytes(result.stdout)
-        staged.replace(OUTPUT)
-    print(f"{len(rows)} reference rows in {OUTPUT}")
+                        HERE / "Vec3.java", HERE / "Reference.java", HERE / "GeometryReference.java",
+                        *sources(temp)], check=True)
+        for cls, count, file in (("Reference", 4096, OUTPUT),
+                                 ("GeometryReference", 768, OUTPUT.with_name("contacts.txt"))):
+            result = subprocess.run([java, "-cp", os.pathsep.join((temp, str(jar))), cls],
+                                    stdout=subprocess.PIPE, check=True)
+            rows = result.stdout.splitlines()
+            if len(rows) != count or (file == OUTPUT and any(len(row.split()) != 35 for row in rows)):
+                raise ValueError(f"Unexpected reference output from {cls}")
+            (Path(temp) / file.name).write_bytes(result.stdout)
+            print(f"{len(rows)} reference rows for {file.name}")
+        for file in (OUTPUT, OUTPUT.with_name("contacts.txt")):
+            (Path(temp) / file.name).replace(file)
 
 
 if __name__ == "__main__":

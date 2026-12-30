@@ -11,4 +11,11 @@ public final class Vec3 {
     public double dot(Vec3 v) { return x*v.x+y*v.y+z*v.z; }
     public double lengthSqr() { return dot(this); }
     public double length() { return Math.sqrt(lengthSqr()); }
+    public double distanceToSqr(Vec3 p) { return subtract(p).lengthSqr(); }
+    public double distanceTo(Vec3 p) { return Math.sqrt(distanceToSqr(p)); }
+    public Vec3 normalize() {
+        double n=length();
+        return n<1.e-4 ? new Vec3(0,0,0) : new Vec3(x/n,y/n,z/n);
+    }
+    public Vec3 cross(Vec3 p) { return new Vec3(y*p.z-z*p.y,z*p.x-x*p.z,x*p.y-y*p.x); }
 }
