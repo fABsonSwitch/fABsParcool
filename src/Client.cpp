@@ -7,6 +7,7 @@
 #include "Vault.h"
 #include "Wall.h"
 #include "HorizontalWall.h"
+#include "Dive.h"
 #include "Obstacle.h"
 #include "PoseRender.h"
 #include "Slide.h"
@@ -62,6 +63,7 @@ TrickJump trick;
 Vault vault;
 Wall wall;
 HorizontalWall horizontal;
+Dive dive;
 Dodge dodgeState;
 bool grounded{};
 int wantJump{};
@@ -96,6 +98,7 @@ void resetMotion(){
     vault.reset();
     wall.reset();
     horizontal.reset();
+    dive.reset();
     dodgeState.reset();
     dodge::reset();
     trick.reset();
@@ -183,6 +186,7 @@ void local(LocalPlayer& p) {
             dodge::reset();
             fall::reset();
             host.control=false;
+            crawl::setSkydive(false);
         }
         return;
     }
@@ -249,7 +253,7 @@ void local(LocalPlayer& p) {
         input.allowRun=cfg.fastRun && has(Skill::Run);
         input.allowSwim=cfg.fastSwim && has(Skill::Swim);
         input.enabled=input.enabled && host.ready;
-        input.runBlocked=input.runBlocked || crawl::doing() || dodgeState.doing;
+        input.runBlocked=input.runBlocked || crawl::doing() || dodgeState.doing || dive.doing;
         host.control=input.enabled;
         auto v=p.getPosDelta();
         bool canCharge=cfg.chargeJump && has(Skill::ChargeJump);
@@ -287,7 +291,7 @@ void local(LocalPlayer& p) {
         vault.local(p,input,motion,sprint,velocity,sprint.doing?variant():0,cfg.vault && has(Skill::Vault)
                     && !wall.jumped && !wall.ran);
         horizontal.step(input,motion,sprint,downDodge,wall.jumped,
-                        cfg.horizontalWallRun && has(Skill::HorizontalWallRun) && !vault.doing && !wall.ran,
+                        cfg.horizontalWallRun && has(Skill::HorizontalWallRun) && !vault.doing && !wall.ran && !dive.doing,
                         [&]{
                             try{return Wall::sample(p,false,true);}
                             catch(...){return Wall::Frame{};}
@@ -303,13 +307,32 @@ void local(LocalPlayer& p) {
         }
         if(canLeap && leap.showStatus(sprint,motion))status=leap.progress(sprint);
         if(vault.doing)impulse={true,true,float(vault.x),float(vault.y),float(vault.z)};
-        bool canTrick=cfg.trickJump && has(Skill::TrickJump) && !vault.doing;
+        double const dy=dive.height.update(unsigned(p.mTickCount),p.getFeetPos().y);
+        dive.step(input,motion,{dy,forward,left,jump,downCrawl,
+                  takeoff,leap.started,cfg.dive && has(Skill::Dive) && !impulse.active &&
+                  (input.onGround || !p.isUnderLiquid(SharedTypes::v1_26_20::MaterialType::Lava)),
+                  cfg.skydive && has(Skill::Skydive)},[&](bool air){return obstacle::diveClear(p,air);});
+        jumps.diving=dive.doing;
+        jumps.airDive=dive.inAir;
+        jumps.diveInitial=dive.initial;
+        jumps.divePrevious=dive.previous;
+        jumps.diveCurrent=dive.current;
+        jumps.divedIntoWater=dive.enteredWater;
+        jumps.sky=dive.sky;
+        jumps.leanForward=dive.leanForward*.1f;
+        jumps.leanLeft=dive.leanLeft*.1f;
+        crawl::setSkydive(dive.sky);
+        if(dive.sky){
+            auto& delta=*p.mBuiltInComponents->mStateVectorComponent->mPosDelta;
+            delta.y=Dive::vertical(delta.y);
+        }
+        bool canTrick=cfg.trickJump && has(Skill::TrickJump) && !vault.doing && !dive.doing;
         if(takeoff && canTrick && input.standing && !impulse.active)trick.onJump();
         bool clearAhead=trick.jumped && canTrick && sprint.doing && obstacle::trickClear(p);
         jumps.trick=trick.step(input,motion,sprint,forwardDown,backwardDown,clearAhead,
                                clearAhead?variant():0,canTrick);
         jumps.strideMirror=trick.strideMirror;
-        crawl::local(p,input,motion,downCrawl,sprint.doing,cfg.crawl && !dodgeState.doing && !horizontal.doing && has(Skill::Crawl));
+        crawl::local(p,input,motion,downCrawl,sprint.doing,cfg.crawl && !dodgeState.doing && !horizontal.doing && !dive.doing && has(Skill::Crawl));
         slide.step(input,motion,crawl::doing(),crawl::requestSlide(),p.getRotation().y,
                    velocity,cfg.slide && has(Skill::Slide));
         dodgeState.step(input,motion,downDodge,forward,left,p.getRotation().y,velocity,
@@ -428,7 +451,8 @@ public:
                || !learning::registerSkill(Skill::Slide) || !learning::registerSkill(Skill::Dodge)
                || !learning::registerSkill(Skill::Vault) || !learning::registerSkill(Skill::Breakfall)
                || !learning::registerSkill(Skill::WallJump) || !learning::registerSkill(Skill::WallRun)
-               || !learning::registerSkill(Skill::HorizontalWallRun))
+               || !learning::registerSkill(Skill::HorizontalWallRun) || !learning::registerSkill(Skill::Dive)
+               || !learning::registerSkill(Skill::Skydive))
                 throw std::runtime_error("Cannot register movement skills");
             if(!(dodges=dodge::start()) || !(crawls=crawl::start()))throw std::runtime_error("Cannot attach movement hooks");
             if(!(poses=render::start()) || !(falls=fall::start()))throw std::runtime_error("Cannot attach action hooks");

@@ -67,6 +67,8 @@ Toggle toggles[]{
     {"wallJump", "Wall jump", "Press Jump again while airborne beside a wall to push off it.", &Config::wallJump},
     {"wallRun", "Wall run", "Super sprint toward a wall, look up and hold Jump to run up it.", &Config::wallRun},
     {"horizontalWallRun", "Horizontal wall run", "Super sprint alongside a wall, jump and hold the dodge key in midair.", &Config::horizontalWallRun},
+    {"dive", "Dive", "Sprint and jump over a clear drop, or hold Jump while falling.", &Config::dive},
+    {"skydive", "Skydive", "Press Jump during a descending dive to spread your arms. Press again to tuck in.", &Config::skydive},
     {"superSprint", "Super sprint", "Allow actions that depend on sprint timing. Fast run controls your speed.", &Config::superSprint},
     {"enableActionsWithSprint", "Use regular sprint for actions",
      "Use regular sprint instead of fast run for super sprint timing.", &Config::enableActionsWithSprint},

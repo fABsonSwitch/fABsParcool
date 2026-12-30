@@ -1,0 +1,133 @@
+#include "../src/PoseJumps.h"
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+
+using namespace parcool;
+using namespace parcool::pose;
+static int checks{};
+#define CHECK(...) do { ++checks; if (!(__VA_ARGS__)) {std::printf("failed at %d\n",__LINE__); std::exit(1);} } while (0)
+static bool near(float x,float y) {return std::abs(x-y)<.000001f;}
+static void compare(char const* path) {
+    std::ifstream data(path);
+    int active,index,continued,rows=0;
+    float f,l,first,partial,progress,expected,forward,left;
+    double old,speed;
+    Dive d{};
+    while(data>>active>>index>>f>>l>>old>>speed>>first>>partial>>progress>>continued>>expected>>forward>>left) {
+        d.doing=true;
+        d.sky=active!=0;
+        d.previous=float(old);
+        d.current=float(speed);
+        float dy=d.previous+partial*(d.current-d.previous);
+        CHECK(near(Dive::progress(first,dy),progress));
+        CHECK(near(Dive::vertical(d.current),expected));
+        auto copy=d;
+        copy.step({.onGround=false},{},{.dy=speed,.allowDive=true,.allowSky=true},[](bool){return false;});
+        CHECK(copy.doing==bool(continued));
+        if (rows%15==0) {
+            d.doing=d.sky=true;
+            d.previous=d.current=0;
+            d.step({.onGround=false},{},{.dy=speed,.forward=f,.left=l,.allowDive=true,.allowSky=true},[](bool){return false;});
+        }
+        CHECK(near(d.leanForward*.1f,forward) && near(d.leanLeft*.1f,left));
+        ++rows;
+    }
+    CHECK(data.eof() && rows==6300);
+    std::printf("%d reference samples matched\n",rows);
+}
+
+int main(int argc,char** argv) {
+    auto clear=[](bool){return true;};
+    auto open=[](obstacle::Box const&){return true;};
+    auto air=[](auto,int){return DiveCell::Air;};
+    CHECK(diveSpace({0,4,0},.6,1.8,90,false,open,air));
+    for(int first=0;first<8;++first) for(int depth=0;depth<6;++depth) for(int y=0;y<2;++y) {
+        auto water=[&](auto,int n){return n<first?DiveCell::Air:n<first+depth?DiveCell::Water:DiveCell::Other;};
+        auto bottom=[&](obstacle::Box const& b){return b.min[1]>=0.;};
+        CHECK(diveSpace({0,2.92,0},.6,1.8,0,y!=0,bottom,water)==(depth>=3 && first<6));
+        CHECK(!diveSpace({0,2.89,0},.6,1.8,0,y!=0,bottom,water));
+    }
+    for (int i=0;i<4;++i) {
+        int query=0;
+        auto blocked=[&](obstacle::Box const&){return query++!=i;};
+        CHECK(!diveSpace({0,9,0},.6,1.8,0,false,blocked,air) && query==i+1);
+    }
+    Dive d;
+    CHECK(d.height.update(10,146)==0);
+    CHECK(near(float(d.height.update(11,146.42f)),146.42f-146.f));
+    CHECK(d.height.update(12,146.75f)>0);
+    CHECK(d.height.update(19,146.797f)==0);
+    CHECK(d.height.update(20,146.495f)<-.3);
+    d.reset();
+    CHECK(d.height.update(21,60)==0);
+    Input input{};
+    input.onGround=true;
+    input.sprinting=true;
+    Dive::Frame frame{.allowDive=true,.allowSky=true};
+    auto tick=[&]{d.step(input,{},frame,clear);};
+    for(int i=0;i<4;++i) tick();
+    frame.jump=frame.takeoff=true;
+    tick();
+    CHECK(!d.doing);
+    input.onGround=false;
+    frame.dy=.42;
+    frame.takeoff=false;
+    tick();
+    CHECK(d.doing && !d.sky && !d.inAir && near(d.initial,.42f));
+    frame.jump=false;
+    frame.dy=-.1;
+    tick();
+    frame.jump=true;
+    frame.dy=-.18;
+    tick();
+    CHECK(d.sky);
+    frame.forward=1;
+    for(int i=0;i<12;++i){frame.dy-=.06;tick();}
+    CHECK(d.sky && d.leanForward==10);
+    frame.jump=false;
+    tick();
+    frame.jump=true;
+    tick();
+    CHECK(d.doing && !d.sky);
+    input.inFluid=true;
+    tick();
+    CHECK(!d.doing && d.enteredWater);
+    tick();
+    CHECK(!d.enteredWater);
+    input.inFluid=false;
+    input.sprinting=false;
+    for(int k=0;k<3;++k){
+        d.reset();
+        frame.jump=k==0;
+        frame.crawl=false;
+        frame.dy=-.7;
+        for(int i=0;i<6;++i){tick();CHECK(!d.doing);}
+        frame.crawl=k!=0;
+        frame.allowSky=k!=2;
+        tick();
+        CHECK(d.doing && d.inAir && d.sky==(k==1));
+        input.enabled=false;
+        tick();
+        CHECK(!d.doing && !d.sky);
+        input.enabled=true;
+    }
+    JumpStack stack{};
+    render::Jumps event{.diving=true,.airDive=true,.sky=true,.diveInitial=.42f,
+                        .divePrevious=-.7f,.diveCurrent=-.8f,.leanLeft=-1.f};
+    for(int i=0;i<20;++i) stack.step(false,event,0);
+    CHECK(stack.count==2 && stack.tracks[0].action==Jump::AirDive && stack.tracks[1].action==Jump::Sky);
+    JumpClips clips{};
+    Clip turn{},neutral{};
+    for(auto& key:turn)key[LeftArm].translation.x=.35f;
+    clips[unsigned(Jump::Sky)]=neutral;
+    clips[unsigned(Jump::SkyLeft)]=turn;
+    auto const pose=stack.compose({},clips,{});
+    CHECK(near(pose.parts[RightArm].translation.x,-.35f) && near(pose.parts[LeftArm].translation.x,0));
+    stack.step(false,{.divedIntoWater=true},0);
+    CHECK(stack.count==3 && stack.tracks[2].action==Jump::Entry);
+    for(int i=0;i<9;++i) stack.step(false,{},0);
+    CHECK(stack.count==0);
+    if (argc>1) compare(argv[1]);
+    std::printf("PASS %d dive checks\n",checks);
+}

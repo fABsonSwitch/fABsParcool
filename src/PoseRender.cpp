@@ -50,7 +50,9 @@ constexpr pose::JumpClips jumps{
     pose::data::speed_vault,pose::data::reverse_vault,
     pose::data::dodge_front,pose::data::dodge_back,pose::data::dodge_side,
     pose::data::wall_jump,pose::data::wall_run,pose::data::roll,pose::data::tap,
-    pose::data::h_wall_run_left_to_wall};
+    pose::data::h_wall_run_left_to_wall,pose::data::dive,pose::data::dive,
+    pose::data::dive_into_water,pose::data::skydive,pose::data::skydive_forward,
+    pose::data::skydive_back,pose::data::skydive_left};
 
 struct Frame {
     std::uint64_t actor{};

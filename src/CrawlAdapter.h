@@ -28,4 +28,7 @@ bool pending() noexcept;
 void local(LocalPlayer&, Input const&, Motion const&, bool held, bool superSprint, bool allowCrawl) noexcept;
 void host(ServerPlayer&, bool allowed) noexcept;
 
+// Shared movement hook, independent of the crawl pose.
+void setSkydive(bool active) noexcept;
+
 } // namespace parcool::crawl

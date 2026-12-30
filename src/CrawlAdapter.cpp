@@ -12,6 +12,8 @@
 #include "mc/world/level/BlockSource.h"
 #include "mc/world/phys/AABB.h"
 #ifndef PARCOOL_CRAWL_TEST
+#include "Dive.h"
+#include "mc/deps/vanilla_components/StateVectorComponent.h"
 #include "ll/api/memory/Hook.h"
 #include "mc/deps/ecs/WeakEntityRef.h"
 #include "mc/entity/systems/DefaultMoveSystems.h"
@@ -115,7 +117,26 @@ struct Travel {
     }
 };
 Travel clientTravel, hostTravel;
+Travel integratedPlayer;
+std::atomic_bool skydive{};
 bool installed{};
+
+// An integrated server tick may process zero, one or multiple movement
+// requests. Scale velocity once per actual travel step on the host.
+void skyStep(::AABBShapeComponent const& shape, ::StateVectorComponent& motion) noexcept {
+    try {
+        auto snapshot=integratedPlayer.target.load();
+        if (!snapshot) return;
+        auto actor=snapshot->ref.tryUnwrap<::Actor>();
+        if (!actor || !actor->hasRuntimeID() || actor->getRuntimeID().rawID!=snapshot->id ||
+            &*actor->mBuiltInComponents->mAABBShapeComponent!=&shape ||
+            static_cast<int>(actor->getDimensionId())!=snapshot->dimension ||
+            !actor->isAlive() || actor->isOnGround() || actor->isGliding() || actor->getVehicle() ||
+            actor->isInWater() || actor->isUnderLiquid(SharedTypes::v1_26_20::MaterialType::Lava)) return;
+        auto& y=motion.mPosDelta->y;
+        if (y<0) y=Dive::vertical(y);
+    } catch (...) {}
+}
 
 bool physical(::AABBShapeComponent const& shape) {
     return nearHeight(shape.mAABB->max.y - shape.mAABB->min.y, .6f);
@@ -164,6 +185,7 @@ LL_STATIC_HOOK(
     Travel* sample = clientTravel.shape.load() == &shape ? &clientTravel
                    : hostTravel.shape.load() == &shape ? &hostTravel : nullptr;
     bool const watched = sample && prepare(*sample, shape);
+    if (skydive.load() && integratedPlayer.shape.load()==&shape) skyStep(shape,motion);
     origin(context, ground, snow, equipment, input, shape, rotation, flags, fall, travel, motion, region);
     if (watched && physical(shape)) ++sample->lowAfter;
 }
@@ -222,12 +244,15 @@ void apply(Player& p, bool held, Pose& pose) {
 
 void reset() noexcept {
 #ifndef PARCOOL_CRAWL_TEST
+    skydive.store(false);
+    integratedPlayer.clear();
     clientTravel.clear();
     hostTravel.clear();
 #endif
     state = {};
 }
 #ifndef PARCOOL_CRAWL_TEST
+void setSkydive(bool active) noexcept { skydive.store(active); }
 bool start() noexcept {
     try {
         if (!installed) installed = TravelHook::hook() >= 0;
@@ -235,6 +260,8 @@ bool start() noexcept {
     } catch (...) { return false; }
 }
 bool stop() noexcept {
+    skydive.store(false);
+    integratedPlayer.clear();
     clientTravel.clear();
     hostTravel.clear();
     try {
@@ -295,10 +322,12 @@ void host(ServerPlayer& p, bool allowed) noexcept {
         apply(p, requested, state.server);
 #ifndef PARCOOL_CRAWL_TEST
         hostTravel.watch(p, requested && state.server.pending());
+        integratedPlayer.watch(p, allowed && !p.isFlying());
 #endif
     } catch (...) {
 #ifndef PARCOOL_CRAWL_TEST
         hostTravel.clear();
+        integratedPlayer.clear();
 #endif
         state.held = false;
     }

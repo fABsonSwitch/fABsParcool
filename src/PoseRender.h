@@ -24,6 +24,8 @@ struct Jumps {
     bool wallJump{}, wallMirror{}, wallRun{};
     bool horizontalWall{}, horizontalMirror{};
     float horizontalYaw{}, horizontalDistance{};
+    bool diving{}, airDive{}, divedIntoWater{}, sky{};
+    float diveInitial{}, divePrevious{}, diveCurrent{}, leanForward{}, leanLeft{};
     bool breakfall{}, roll{}; // Confirmed landing start only
 };
 void tick(::LocalPlayer& player, bool running, bool fastSwimming, bool enabled = true, Jumps jumps = {});

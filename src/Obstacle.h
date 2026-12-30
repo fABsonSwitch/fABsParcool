@@ -76,5 +76,6 @@ constexpr Vector sweep(Box body, Vector delta, std::span<Box const> shapes) noex
 
 // Call on the player's simulation thread for a candidate sprint trick.
 bool trickClear(Player& player) noexcept;
+bool diveClear(Player& player, bool inAir) noexcept;
 
 } // namespace parcool::obstacle
