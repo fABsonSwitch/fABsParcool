@@ -69,6 +69,7 @@ Toggle toggles[]{
     {"horizontalWallRun", "Horizontal wall run", "Super sprint alongside a wall, jump and hold the dodge key in midair.", &Config::horizontalWallRun},
     {"dive", "Dive", "Sprint and jump over a clear drop, or hold Jump while falling.", &Config::dive},
     {"skydive", "Skydive", "Press Jump during a descending dive to spread your arms. Press again to tuck in.", &Config::skydive},
+    {"hideInBlock", "Hide in block", "Aim at a pair of hay bales or matching leaves. Sneak and hold Crawl to hide. Release Crawl to leave.", &Config::hideInBlock},
     {"superSprint", "Super sprint", "Allow actions that depend on sprint timing. Fast run controls your speed.", &Config::superSprint},
     {"enableActionsWithSprint", "Use regular sprint for actions",
      "Use regular sprint instead of fast run for super sprint timing.", &Config::enableActionsWithSprint},

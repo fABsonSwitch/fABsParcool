@@ -9,7 +9,7 @@ enum class Jump : unsigned {
     Back, Front, Side, Stride, Charging, Launch, Long,
     Slide, Kong, Dash, Speed, Reverse, DodgeFront, DodgeBack, DodgeSide,
     WallJump, WallRun, Roll, Tap, Horizontal, Diving, AirDive, Entry,
-    Sky, SkyForward, SkyBack, SkyLeft, Count
+    Sky, SkyForward, SkyBack, SkyLeft, HideLow, HideTall, Count
 };
 using JumpClips = std::array<std::span<Keys const>,unsigned(Jump::Count)>;
 
@@ -27,7 +27,8 @@ constexpr std::array<Timing,unsigned(Jump::Count)> timing{{
     {13,1,4,15,1.2f}, {12,1,4,15,1.25f}, {12,2,4,10,1}, {13,0,4,10,1},
     {0,6,7,14,4.2f},
     {0,4,3,10,0}, {0,9,3,10,0}, {9,1,4,7,1},
-    {0,8,8,10,.6f} // Directional clips share this clock.
+    {0,8,8,10,.6f}, {}, {}, {}, // Directional clips share this clock.
+    {0,4,5,10,.5f}, {0,4,5,10,0}
 }};
 
 struct JumpTrack {
@@ -69,6 +70,11 @@ struct JumpTrack {
                 previous=Phase::wrap(current,spec.maximum);
                 current=previous+spec.rate;
             }
+        } else if (action==Jump::HideLow || action==Jump::HideTall) {
+            if ((!input.hiding || input.hideStanding!=(action==Jump::HideTall)) && release<0) release=0;
+            if (age<spec.in) ++age;
+            previous=Phase::wrap(current,spec.maximum);
+            current=previous+spec.rate;
         } else if (action==Jump::Slide || action==Jump::Horizontal) {
             bool const wall=action==Jump::Horizontal;
             bool const active=wall ? input.horizontalWall && std::isfinite(input.horizontalYaw) : input.slide;
@@ -98,16 +104,16 @@ struct JumpTrack {
     }
     Sample sample(JumpClips const& clips,View view) const noexcept {
         auto const clip=clips[unsigned(action)];
-        if (clip.empty() || view.fallFlying || view.passenger || !view.animationEnabled ||
+        if ((clip.empty() && action!=Jump::HideTall) || view.fallFlying || view.passenger || !view.animationEnabled ||
             (view.firstPerson && !view.fpvEnabled)) return {};
         auto at=previous+unit(view.partial)*(current-previous);
-        if (action==Jump::Slide || action==Jump::Horizontal || action==Jump::Sky) at=Phase::wrap(at,rule().maximum);
+        if (action==Jump::Slide || action==Jump::Horizontal || action==Jump::Sky || action==Jump::HideLow) at=Phase::wrap(at,rule().maximum);
         if (action==Jump::Diving || action==Jump::AirDive) at=rule().maximum*Dive::progress(initial,at);
         Sample result{{},weight(view.partial),!view.firstPerson};
         constexpr std::array<Bone,Count> reflected{Body,Head,LeftArm,RightArm,LeftLeg,RightLeg};
         for (unsigned i=0;i<Count;++i) {
             auto& p=result.parts[i];
-            p=channel(clip,mirror?reflected[i]:Bone(i),at);
+            if (action!=Jump::HideTall) p=channel(clip,mirror?reflected[i]:Bone(i),at);
             if (mirror) {
                 p.translation.x=-p.translation.x;
                 p.rotation.y=-p.rotation.y;
@@ -134,7 +140,8 @@ struct JumpTrack {
                 lean(Jump::SkyLeft,std::abs(left),left<0);
             }
         }
-        bool directed=action==Jump::Slide || action==Jump::Horizontal || (action>=Jump::DodgeFront && action<=Jump::DodgeSide);
+        bool directed=action==Jump::Slide || action==Jump::Horizontal || action==Jump::HideLow || action==Jump::HideTall ||
+                      (action>=Jump::DodgeFront && action<=Jump::DodgeSide);
         auto const angle=.5f*radians(view.bodyYaw-(directed ? facing : view.headYaw));
         Quat yaw{std::cos(angle),0,std::sin(angle),0};
         if (action==Jump::Horizontal) {
@@ -210,6 +217,7 @@ struct JumpStack {
         if (input.diving) sustain(input.airDive?Jump::AirDive:Jump::Diving);
         if (input.sky) sustain(Jump::Sky);
         if (input.divedIntoWater) start(Jump::Entry,false,input);
+        if (input.hiding && std::isfinite(input.hideYaw)) sustain(input.hideStanding?Jump::HideTall:Jump::HideLow);
         using Type=TrickJump::Type;
         switch (input.trick) {
         case Type::Back: start(Jump::Back,false,input); break;
@@ -268,6 +276,7 @@ private:
         if (action==Jump::Charging) track.charge(input);
         if (action==Jump::Diving || action==Jump::AirDive || action==Jump::Sky) track.descent(input);
         if (action==Jump::Slide) track.facing=input.slideYaw;
+        if (action==Jump::HideTall || action==Jump::HideLow) track.facing=input.hideYaw;
         if (action==Jump::Horizontal) track.facing=input.horizontalYaw;
         if (action>=Jump::DodgeFront && action<=Jump::DodgeSide) track.facing=input.dodgeYaw;
     }

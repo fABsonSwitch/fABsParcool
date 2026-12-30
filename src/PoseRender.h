@@ -25,6 +25,8 @@ struct Jumps {
     bool horizontalWall{}, horizontalMirror{};
     float horizontalYaw{}, horizontalDistance{};
     bool diving{}, airDive{}, divedIntoWater{}, sky{};
+    bool hiding{}, hideStanding{};
+    float hideYaw{};
     float diveInitial{}, divePrevious{}, diveCurrent{}, leanForward{}, leanLeft{};
     bool breakfall{}, roll{}; // Confirmed landing start only
 };

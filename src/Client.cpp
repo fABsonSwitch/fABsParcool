@@ -8,6 +8,9 @@
 #include "Wall.h"
 #include "HorizontalWall.h"
 #include "Dive.h"
+#include "HideAdapter.h"
+#include "ll/api/event/input/MouseInputEvent.h"
+#include "ll/api/event/entity/ActorHurtEvent.h"
 #include "Obstacle.h"
 #include "PoseRender.h"
 #include "Slide.h"
@@ -99,6 +102,7 @@ void resetMotion(){
     wall.reset();
     horizontal.reset();
     dive.reset();
+    cover::reset();
     dodgeState.reset();
     dodge::reset();
     trick.reset();
@@ -183,6 +187,8 @@ void local(LocalPlayer& p) {
             Input input;
             input.enabled=false;
             crawl::local(p,input,motion,false,false,false);
+            render::Jumps inactive;
+            cover::local(p,false,false,false,false,inactive);
             dodge::reset();
             fall::reset();
             host.control=false;
@@ -253,6 +259,20 @@ void local(LocalPlayer& p) {
         input.allowRun=cfg.fastRun && has(Skill::Run);
         input.allowSwim=cfg.fastSwim && has(Skill::Swim);
         input.enabled=input.enabled && host.ready;
+        bool const wasHiding=cover::active();
+        bool const diveLanding=input.onGround && dive.doing;
+        bool const hideEligible=input.enabled && cfg.hideInBlock && has(Skill::HideInBlock) &&
+            !input.flying && !input.fallFlying && !input.inFluid && !input.swimming &&
+            !motion.exhausted && !p.isCrawling() && !crawl::doing() &&
+            !p.isUnderLiquid(SharedTypes::v1_26_20::MaterialType::Lava);
+        cover::local(p,hideEligible,diveLanding,shift,downCrawl,jumps);
+        bool const inCover=wasHiding || jumps.hiding;
+        if(inCover){
+            shift=jump=downCrawl=downDodge=false;
+            input.fastMove=input.forward=input.sprinting=false;
+            input.runBlocked=true;
+            wantJump=0;
+        }
         input.runBlocked=input.runBlocked || crawl::doing() || dodgeState.doing || dive.doing;
         host.control=input.enabled;
         auto v=p.getPosDelta();
@@ -300,7 +320,7 @@ void local(LocalPlayer& p) {
             impulse={true,true,float(horizontal.x),float(horizontal.y),float(horizontal.z)};
             host.alongWall=true;
         }
-        if(leap.step(input,motion,sprint,shift,v.x,v.y,v.z,p.getRotation().y,canLeap && !vault.doing && !horizontal.doing)){
+        if(leap.step(input,motion,sprint,shift,v.x,v.y,v.z,p.getRotation().y,canLeap && !vault.doing && !horizontal.doing,inCover)){
             auto boost=p.getEffect(8u);
             float normal=.42f+(boost?.1f*(1+boost->mAmplifier):0.f);
             impulse={true,true,float(leap.x),float(leap.jumpY(normal)),float(leap.z)};
@@ -309,7 +329,7 @@ void local(LocalPlayer& p) {
         if(vault.doing)impulse={true,true,float(vault.x),float(vault.y),float(vault.z)};
         double const dy=dive.height.update(unsigned(p.mTickCount),p.getFeetPos().y);
         dive.step(input,motion,{dy,forward,left,jump,downCrawl,
-                  takeoff,leap.started,cfg.dive && has(Skill::Dive) && !impulse.active &&
+                  takeoff,leap.started,!inCover && cfg.dive && has(Skill::Dive) && !impulse.active &&
                   (input.onGround || !p.isUnderLiquid(SharedTypes::v1_26_20::MaterialType::Lava)),
                   cfg.skydive && has(Skill::Skydive)},[&](bool air){return obstacle::diveClear(p,air);});
         jumps.diving=dive.doing;
@@ -332,7 +352,7 @@ void local(LocalPlayer& p) {
         jumps.trick=trick.step(input,motion,sprint,forwardDown,backwardDown,clearAhead,
                                clearAhead?variant():0,canTrick);
         jumps.strideMirror=trick.strideMirror;
-        crawl::local(p,input,motion,downCrawl,sprint.doing,cfg.crawl && !dodgeState.doing && !horizontal.doing && !dive.doing && has(Skill::Crawl));
+        crawl::local(p,input,motion,downCrawl,sprint.doing,!inCover && cfg.crawl && !dodgeState.doing && !horizontal.doing && !dive.doing && has(Skill::Crawl));
         slide.step(input,motion,crawl::doing(),crawl::requestSlide(),p.getRotation().y,
                    velocity,cfg.slide && has(Skill::Slide));
         dodgeState.step(input,motion,downDodge,forward,left,p.getRotation().y,velocity,
@@ -400,6 +420,7 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         crawl::host(*this,control);
         fall::host(*this,control);
         dodge::host(*this,control);
+        cover::host(*this);
         // Local prediction carries position but not the velocity the host
         // will use on its next tick. Match only axes owned by the action.
         auto step=host.movement;
@@ -436,7 +457,7 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
 
 class Mod {
     bool tick{},server{},configured{},show{},poses{},falls{},dodges{},crawls{};
-    ll::event::ListenerPtr keys,exitLevel;
+    ll::event::ListenerPtr keys,exitLevel,clicks,damage;
 public:
     static Mod& instance(){static Mod mod;return mod;}
     bool load(){return true;}
@@ -452,7 +473,7 @@ public:
                || !learning::registerSkill(Skill::Vault) || !learning::registerSkill(Skill::Breakfall)
                || !learning::registerSkill(Skill::WallJump) || !learning::registerSkill(Skill::WallRun)
                || !learning::registerSkill(Skill::HorizontalWallRun) || !learning::registerSkill(Skill::Dive)
-               || !learning::registerSkill(Skill::Skydive))
+               || !learning::registerSkill(Skill::Skydive) || !learning::registerSkill(Skill::HideInBlock))
                 throw std::runtime_error("Cannot register movement skills");
             if(!(dodges=dodge::start()) || !(crawls=crawl::start()))throw std::runtime_error("Cannot attach movement hooks");
             if(!(poses=render::start()) || !(falls=fall::start()))throw std::runtime_error("Cannot attach action hooks");
@@ -460,8 +481,14 @@ public:
                 throw std::runtime_error("Cannot attach movement hooks");
             auto& bus=ll::event::EventBus::getInstance();
             keys=bus.emplaceListener<ll::event::KeyInputEvent>(keyboard,ll::event::EventPriority::Low);
+            clicks=bus.emplaceListener<ll::event::MouseInputEvent>([](ll::event::MouseInputEvent& e){
+                if(!cover::active() || !e.buttonData() || (e.actionButtonId()!=1 && e.actionButtonId()!=2))return;
+                auto c=ll::service::getClientInstance();
+                if(c && c->getMouseGrabbed() && c->isInGameInputEnabled())e.cancel();
+            });
+            damage=bus.emplaceListener<ll::event::ActorHurtEvent>(cover::hurt);
             exitLevel=bus.emplaceListener<ll::event::ClientExitLevelEvent>([](auto&){clear();});
-            if(!keys || !exitLevel)throw std::runtime_error("Cannot register input");
+            if(!keys || !exitLevel || !clicks || !damage)throw std::runtime_error("Cannot register input");
             active=true;
             mod.getLogger().info("fABsParcool " PARCOOL_BUILD " | Local movement enabled");
             return true;
@@ -474,10 +501,12 @@ public:
     bool disable(){
         active=false;
         bool pending;
-        {std::lock_guard lock(simulation);pending=crawl::pending();}
+        {std::lock_guard lock(simulation);pending=crawl::pending() || cover::pending();}
         if(clientSpeed || hostSpeed || hud::visible() || pending){hud::reset();return false;}
         auto& bus=ll::event::EventBus::getInstance();
         if(keys && bus.removeListener(keys))keys.reset();
+        if(clicks && bus.removeListener(clicks))clicks.reset();
+        if(damage && bus.removeListener(damage))damage.reset();
         if(exitLevel && bus.removeListener(exitLevel))exitLevel.reset();
         if(tick && PlayerTick::unhook())tick=false;
         if(server && HostTick::unhook())server=false;
@@ -488,7 +517,7 @@ public:
         if(poses && render::stop())poses=false;
         if(show && hud::stop())show=false;
         if(configured && settings::stop())configured=false;
-        return !keys && !exitLevel && !tick && !server && !show && !configured && !poses && !falls && !dodges && !crawls;
+        return !keys && !clicks && !damage && !exitLevel && !tick && !server && !show && !configured && !poses && !falls && !dodges && !crawls;
     }
 };
 } // namespace parcool
