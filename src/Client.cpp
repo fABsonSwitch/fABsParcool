@@ -82,6 +82,7 @@ struct Host {
     Launch movement{};
     float chargeDelta{},launchY{};
     bool clearFall{};
+    bool alongWall{};
     bool control{};
     int dimension{};
 } host;
@@ -260,6 +261,7 @@ void local(LocalPlayer& p) {
                   && !input.flying && !input.fallFlying && !input.inFluid;
         Launch impulse;
         host.movement={};
+        host.alongWall=false;
         host.chargeDelta=0;
         if(takeoff && canCharge && charge.doing){
             auto extra=charge.onJump();
@@ -290,7 +292,10 @@ void local(LocalPlayer& p) {
                             try{return Wall::sample(p,false,true);}
                             catch(...){return Wall::Frame{};}
                         });
-        if(horizontal.doing)impulse={true,true,float(horizontal.x),float(horizontal.y),float(horizontal.z)};
+        if(horizontal.doing){
+            impulse={true,true,float(horizontal.x),float(horizontal.y),float(horizontal.z)};
+            host.alongWall=true;
+        }
         if(leap.step(input,motion,sprint,shift,v.x,v.y,v.z,p.getRotation().y,canLeap && !vault.doing && !horizontal.doing)){
             auto boost=p.getEffect(8u);
             float normal=.42f+(boost?.1f*(1+boost->mAmplifier):0.f);
@@ -376,12 +381,21 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         // will use on its next tick. Match only axes owned by the action.
         auto step=host.movement;
         host.movement={};
+        bool const wallStep=host.alongWall;
+        host.alongWall=false;
         if(control && host.clearFall)setFallDistance(0.f);
         host.clearFall=false;
         if(control && (step.horizontal || step.active) && !isFlying() && !isGliding() && !isInWater()){
             auto& delta=*mBuiltInComponents->mStateVectorComponent->mPosDelta;
-            if(step.horizontal){delta.x=step.x;delta.z=step.z;}
-            if(step.active){
+            if(wallStep){
+                // Integrated simulation may already be one tick ahead.
+                // Apply wall adhesion to this actor's post-gravity velocity.
+                auto const& effect=horizontal.effect;
+                delta.x+=float(effect.pullX);
+                delta.z+=float(effect.pullZ);
+                delta.y=float(effect.vertical(delta.y));
+            }else if(step.horizontal){delta.x=step.x;delta.z=step.z;}
+            if(step.active && !wallStep){
                 // A native jump has already advanced through one gravity
                 // update here. Transfer only the remaining boost once.
                 if(host.chargeDelta>0 && getFeetPos().y>host.launchY+.01f){

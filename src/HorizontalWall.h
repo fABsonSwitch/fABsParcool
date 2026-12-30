@@ -11,6 +11,17 @@ public:
     float yaw{};
     double x{}, y{}, z{};
     int doingTick{};
+    struct Effect {
+        double pullX{}, pullZ{};
+        int age{};
+        bool slippery{};
+
+        double vertical(double velocity) const noexcept {
+            if (slippery) return velocity;
+            if (age < duration) return (std::max)(0., velocity);
+            return velocity * (std::min)(1., double(age - duration) / duration);
+        }
+    } effect;
 
     constexpr void reset() noexcept { *this = HorizontalWall{}; }
 
@@ -42,13 +53,10 @@ public:
         double const sign = left ? 1. : -1.;
         yaw = float(std::atan2(-sign * wall[2], -sign * wall[0]) * (180. / std::numbers::pi));
 
-        x = f.velocity[0] + wall[0] / 16.;
-        z = f.velocity[2] + wall[2] / 16.;
-        y = f.velocity[1];
-        if (double(f.friction) <= .9) {
-            if (doingTick < duration) y = (std::max)(0., y);
-            else y *= (std::min)(1., double(doingTick - duration) / duration);
-        }
+        effect = {wall[0] / 16., wall[2] / 16., doingTick, double(f.friction) > .9};
+        x = f.velocity[0] + effect.pullX;
+        z = f.velocity[2] + effect.pullZ;
+        y = effect.vertical(f.velocity[1]);
         doing = true;
         motion.consume(input, 3);
     }

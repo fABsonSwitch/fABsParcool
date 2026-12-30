@@ -30,6 +30,10 @@ int main(int argc, char** argv){
     REQUIRE(!t.tick() && !t.tick() && t.samples==0);
     REQUIRE(t.tick() && !t.action.mirrored && near(t.action.yaw,0));
     REQUIRE(t.motion.stamina==1997 && t.action.doingTick==0);
+    // At jump tick 3 the client can still be rising at .248 while the
+    // integrated host has already advanced to .165.
+    REQUIRE(near(t.action.effect.vertical(.165),.165));
+    REQUIRE(near(t.action.effect.vertical(-.078),0));
     REQUIRE(near(t.action.x,.0375) && near(t.action.z,.25) && near(t.action.y,0));
     for(int i=1;i<=44;++i){
         t.frame.velocity[1]=(i==2 || i==20)?.3:-.2;
