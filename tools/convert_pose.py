@@ -59,7 +59,8 @@ def convert(jar):
                  "slide": 8, "kong_vault": 15, "dash_vault": 15,
                  "speed_vault": 15, "reverse_vault": 15,
                  "dodge_front": 20, "dodge_back": 20, "dodge_side": 25,
-                 "wall_jump": 15, "wall_run": 15, "roll": 10, "tap": 10}
+                 "wall_jump": 15, "wall_run": 15, "roll": 10, "tap": 10,
+                 "h_wall_run_left_to_wall": 14}
         for clip, duration in clips.items():
             src = json.loads(archive.read(f"assets/parcool/mma/components/{clip}.json"))
             samples = 2 * duration + 1

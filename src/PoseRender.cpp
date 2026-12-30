@@ -49,7 +49,8 @@ constexpr pose::JumpClips jumps{
     pose::data::slide,pose::data::kong_vault,pose::data::dash_vault,
     pose::data::speed_vault,pose::data::reverse_vault,
     pose::data::dodge_front,pose::data::dodge_back,pose::data::dodge_side,
-    pose::data::wall_jump,pose::data::wall_run,pose::data::roll,pose::data::tap};
+    pose::data::wall_jump,pose::data::wall_run,pose::data::roll,pose::data::tap,
+    pose::data::h_wall_run_left_to_wall};
 
 struct Frame {
     std::uint64_t actor{};
@@ -350,6 +351,8 @@ void tick(::LocalPlayer& p,bool running,bool fastSwimming,bool allow,Jumps event
         next.air=last.air;
         pose::Vec delta{pos.x-last.feet.x,pos.y-last.feet.y,pos.z-last.feet.z};
         next.clock.advance(requested==next.clock.action,delta,speed);
+        if (events.horizontalWall || next.air.count)
+            events.horizontalDistance=pose::horizontalProgress(delta,speed);
     } else ++epoch;
     if (requested!=pose::Action::None && (requested!=next.clock.action || next.clock.release>=0))
         next.clock.start(requested);

@@ -16,6 +16,7 @@ struct Config {
     bool vault{true};
     bool wallJump{true};
     bool wallRun{true};
+    bool horizontalWallRun{true};
     int crawlKey{'F'};
     int dodgeKey{0xC0}; // VK_OEM_3 (backtick on US keyboards)
     int fastMove{0xA2}; // Left Control. Right Control is 0xA3, zero is unbound.

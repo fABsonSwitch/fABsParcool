@@ -34,7 +34,7 @@ Binding bindings[]{
      "Left Control\0Right Control\0Unbound\0", &Config::fastMove, movementCodes},
     {"crawlKey", "Crawl key", "Hold to crawl. C also copies coordinates and is unavailable in Full Keyboard Gameplay.",
      "F\0V\0C\0F17\0F18\0Unbound\0", &Config::crawlKey, crawlCodes},
-    {"dodgeKey", "Dodge and breakfall key", "Press to dodge or hold for a breakfall. TaCZ uses R for reload.",
+    {"dodgeKey", "Dodge, breakfall and wall running", "Press to dodge. Hold for breakfall or horizontal wall running. TaCZ uses R for reload.",
      "Backtick (US)\0Comma\0Period\0R\0F19\0F20\0Unbound\0", &Config::dodgeKey, dodgeCodes},
     {"menuKey", "Learn actions shortcut", "Open Learn actions and Move HUD. Full Keyboard Gameplay reserves End.",
      "End\0Delete\0F13\0F14\0F15\0F16\0Unbound\0", &Config::menuKey, menuCodes}
@@ -66,6 +66,7 @@ Toggle toggles[]{
     {"vault", "Vault", "Automatically vault suitable obstacles during a super sprint.", &Config::vault},
     {"wallJump", "Wall jump", "Press Jump again while airborne beside a wall to push off it.", &Config::wallJump},
     {"wallRun", "Wall run", "Super sprint toward a wall, look up and hold Jump to run up it.", &Config::wallRun},
+    {"horizontalWallRun", "Horizontal wall run", "Super sprint alongside a wall, jump and hold the dodge key in midair.", &Config::horizontalWallRun},
     {"superSprint", "Super sprint", "Allow actions that depend on sprint timing. Fast run controls your speed.", &Config::superSprint},
     {"enableActionsWithSprint", "Use regular sprint for actions",
      "Use regular sprint instead of fast run for super sprint timing.", &Config::enableActionsWithSprint},

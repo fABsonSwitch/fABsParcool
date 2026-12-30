@@ -81,6 +81,17 @@ struct Phase {
     }
 };
 
+// AnimationProgresses.velocity_h caps the distance travelled at the
+// horizontal speed limit, including after a position correction.
+inline float horizontalProgress(Vec delta, float movementSpeed) noexcept {
+    constexpr float friction = .6f;
+    if (!std::isfinite(delta.x) || !std::isfinite(delta.z) || !std::isfinite(movementSpeed)) return 0;
+    float const top = (std::max)(0.f, movementSpeed) * (.216f / (friction * friction * friction))
+                    / (1.f - .91f * friction);
+    double const x = delta.x, z = delta.z;
+    return static_cast<float>((std::min)(std::sqrt(x*x+z*z), double(top)));
+}
+
 // One independent clock per action and actor. Start on an accepted action
 // edge. During the ten-tick release the group's component clocks still advance.
 struct Clock {
@@ -101,10 +112,7 @@ struct Clock {
         if (ticks < 10) ++ticks;
         double const x = delta.x, y = delta.y, z = delta.z;
         if (action == Action::FastRun) {
-            constexpr float friction = .6f;
-            float const top = (std::max)(0.f, movementSpeed) * (.216f / (friction * friction * friction))
-                            / (1.f - .91f * friction);
-            float const distance = static_cast<float>((std::min)(std::sqrt(x*x+z*z), double(top)));
+            float const distance = horizontalProgress(delta,movementSpeed);
             primary.advance(distance * 4.f, 12.f);
         } else {
             float const distance = static_cast<float>(std::sqrt(x*x+y*y+z*z));

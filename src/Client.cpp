@@ -6,6 +6,7 @@
 #include "DodgeAdapter.h"
 #include "Vault.h"
 #include "Wall.h"
+#include "HorizontalWall.h"
 #include "Obstacle.h"
 #include "PoseRender.h"
 #include "Slide.h"
@@ -60,6 +61,7 @@ Slide slide;
 TrickJump trick;
 Vault vault;
 Wall wall;
+HorizontalWall horizontal;
 Dodge dodgeState;
 bool grounded{};
 int wantJump{};
@@ -92,6 +94,7 @@ void resetMotion(){
     slide.reset();
     vault.reset();
     wall.reset();
+    horizontal.reset();
     dodgeState.reset();
     dodge::reset();
     trick.reset();
@@ -268,7 +271,7 @@ void local(LocalPlayer& p) {
         }
         motion.step(input);
         wall.local(p,input,motion,sprint,jump,takeoff,cfg.wallJump && has(Skill::WallJump),
-                   cfg.wallRun && has(Skill::WallRun),crawl::doing() || vault.doing);
+                   cfg.wallRun && has(Skill::WallRun),crawl::doing() || vault.doing || horizontal.doing);
         if(wall.jumped || wall.ran){
             impulse={true,true,float(wall.x),float(wall.y),float(wall.z)};
             host.chargeDelta=0;
@@ -281,7 +284,14 @@ void local(LocalPlayer& p) {
         auto variant=[](){return std::uniform_int_distribution<int>(0,7)(draws);};
         vault.local(p,input,motion,sprint,velocity,sprint.doing?variant():0,cfg.vault && has(Skill::Vault)
                     && !wall.jumped && !wall.ran);
-        if(leap.step(input,motion,sprint,shift,v.x,v.y,v.z,p.getRotation().y,canLeap && !vault.doing)){
+        horizontal.step(input,motion,sprint,downDodge,wall.jumped,
+                        cfg.horizontalWallRun && has(Skill::HorizontalWallRun) && !vault.doing && !wall.ran,
+                        [&]{
+                            try{return Wall::sample(p,false,true);}
+                            catch(...){return Wall::Frame{};}
+                        });
+        if(horizontal.doing)impulse={true,true,float(horizontal.x),float(horizontal.y),float(horizontal.z)};
+        if(leap.step(input,motion,sprint,shift,v.x,v.y,v.z,p.getRotation().y,canLeap && !vault.doing && !horizontal.doing)){
             auto boost=p.getEffect(8u);
             float normal=.42f+(boost?.1f*(1+boost->mAmplifier):0.f);
             impulse={true,true,float(leap.x),float(leap.jumpY(normal)),float(leap.z)};
@@ -294,7 +304,7 @@ void local(LocalPlayer& p) {
         jumps.trick=trick.step(input,motion,sprint,forwardDown,backwardDown,clearAhead,
                                clearAhead?variant():0,canTrick);
         jumps.strideMirror=trick.strideMirror;
-        crawl::local(p,input,motion,downCrawl,sprint.doing,cfg.crawl && !dodgeState.doing && has(Skill::Crawl));
+        crawl::local(p,input,motion,downCrawl,sprint.doing,cfg.crawl && !dodgeState.doing && !horizontal.doing && has(Skill::Crawl));
         slide.step(input,motion,crawl::doing(),crawl::requestSlide(),p.getRotation().y,
                    velocity,cfg.slide && has(Skill::Slide));
         dodgeState.step(input,motion,downDodge,forward,left,p.getRotation().y,velocity,
@@ -313,6 +323,9 @@ void local(LocalPlayer& p) {
         jumps.wallJump=wall.jumped;
         jumps.wallMirror=wall.mirrored;
         jumps.wallRun=wall.ran;
+        jumps.horizontalWall=horizontal.doing;
+        jumps.horizontalMirror=horizontal.mirrored;
+        jumps.horizontalYaw=horizontal.yaw;
         jumps.breakfall=landing.started;
         jumps.roll=landing.roll;
         jumps.slide=slide.doing;
@@ -400,7 +413,8 @@ public:
             if(!learning::registerSkill(Skill::TrickJump) || !learning::registerSkill(Skill::LongJump)
                || !learning::registerSkill(Skill::Slide) || !learning::registerSkill(Skill::Dodge)
                || !learning::registerSkill(Skill::Vault) || !learning::registerSkill(Skill::Breakfall)
-               || !learning::registerSkill(Skill::WallJump) || !learning::registerSkill(Skill::WallRun))
+               || !learning::registerSkill(Skill::WallJump) || !learning::registerSkill(Skill::WallRun)
+               || !learning::registerSkill(Skill::HorizontalWallRun))
                 throw std::runtime_error("Cannot register movement skills");
             if(!(dodges=dodge::start()) || !(crawls=crawl::start()))throw std::runtime_error("Cannot attach movement hooks");
             if(!(poses=render::start()) || !(falls=fall::start()))throw std::runtime_error("Cannot attach action hooks");

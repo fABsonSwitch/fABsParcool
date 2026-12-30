@@ -7,7 +7,7 @@ namespace parcool::pose {
 enum class Jump : unsigned {
     Back, Front, Side, Stride, Charging, Launch, Long,
     Slide, Kong, Dash, Speed, Reverse, DodgeFront, DodgeBack, DodgeSide,
-    WallJump, WallRun, Roll, Tap, Count
+    WallJump, WallRun, Roll, Tap, Horizontal, Count
 };
 using JumpClips = std::array<std::span<Keys const>,unsigned(Jump::Count)>;
 
@@ -22,7 +22,8 @@ constexpr std::array<Timing,unsigned(Jump::Count)> timing{{
     {0,6,8,8,1.75f}, {13,0,4,15,1.2f}, {15,0,4,15,1.2f},
     {15,0,6,15,1}, {15,0,6,15,1},
     {16,2,4,20,1.5f}, {17,2,3,20,1.25f}, {16,5,2,25,1.75f},
-    {13,1,4,15,1.2f}, {12,1,4,15,1.25f}, {12,2,4,10,1}, {13,0,4,10,1}
+    {13,1,4,15,1.2f}, {12,1,4,15,1.25f}, {12,2,4,10,1}, {13,0,4,10,1},
+    {0,6,7,14,4.2f}
 }};
 
 struct JumpTrack {
@@ -42,11 +43,14 @@ struct JumpTrack {
         if (action==Jump::Charging) {
             if (!input.charging && release<0) release=0;
             charge(input);
-        } else if (action==Jump::Slide) {
-            if (!input.slide && release<0) release=0;
+        } else if (action==Jump::Slide || action==Jump::Horizontal) {
+            bool const wall=action==Jump::Horizontal;
+            bool const active=wall ? input.horizontalWall && std::isfinite(input.horizontalYaw) : input.slide;
+            if (!active && release<0) release=0;
+            if (wall && release<0) facing=input.horizontalYaw;
             if (age<spec.in) ++age;
             previous=Phase::wrap(current,spec.maximum);
-            current=previous+spec.rate;
+            current=previous+spec.rate*(wall ? input.horizontalDistance : 1.f);
         } else {
             // Vault and Dodge have independent one-shot groups. Only the
             // trick and long jump sets terminate early on touching ground.
@@ -71,7 +75,7 @@ struct JumpTrack {
         if (clip.empty() || view.fallFlying || view.passenger || !view.animationEnabled ||
             (view.firstPerson && !view.fpvEnabled)) return {};
         auto at=previous+unit(view.partial)*(current-previous);
-        if (action==Jump::Slide) at=Phase::wrap(at,rule().maximum);
+        if (action==Jump::Slide || action==Jump::Horizontal) at=Phase::wrap(at,rule().maximum);
         Sample result{{},weight(view.partial),!view.firstPerson};
         constexpr std::array<Bone,Count> reflected{Body,Head,LeftArm,RightArm,LeftLeg,RightLeg};
         for (unsigned i=0;i<Count;++i) {
@@ -84,10 +88,14 @@ struct JumpTrack {
             }
             p.rotation=normalize(p.rotation);
         }
-        bool directed=action==Jump::Slide || (action>=Jump::DodgeFront && action<=Jump::DodgeSide);
+        bool directed=action==Jump::Slide || action==Jump::Horizontal || (action>=Jump::DodgeFront && action<=Jump::DodgeSide);
         auto const angle=.5f*radians(view.bodyYaw-(directed ? facing : view.headYaw));
         Quat yaw{std::cos(angle),0,std::sin(angle),0};
-        if (action==Jump::Charging || action==Jump::Launch || directed) {
+        if (action==Jump::Horizontal) {
+            // This group applies the body lock before the authored clip.
+            auto& q=result.parts[Body].rotation;
+            q=multiply(q,yaw);
+        } else if (action==Jump::Charging || action==Jump::Launch || directed) {
             // lock_body is appended after the pose, including its translation.
             auto& body=result.parts[Body];
             auto const p=body.translation;
@@ -124,7 +132,7 @@ inline Sample overlay(Sample base, Sample const& upper) noexcept {
 
 // One working set per Java animation ID. Forward's four entries share one ID.
 struct JumpStack {
-    std::array<JumpTrack,16> tracks{};
+    std::array<JumpTrack,unsigned(Jump::Count)> tracks{};
     unsigned count{};
 
     void step(bool grounded, render::Jumps const& input, unsigned choice, bool crawling=false) noexcept {
@@ -141,6 +149,12 @@ struct JumpStack {
             if (!sliding) start(Jump::Slide,false,input);
         }
         if (crawling) return;
+        if (input.horizontalWall && std::isfinite(input.horizontalYaw)) {
+            bool active=false;
+            for (unsigned i=0;i<count;++i)
+                if (tracks[i].action==Jump::Horizontal && tracks[i].release<0) active=true;
+            if (!active) start(Jump::Horizontal,input.horizontalMirror,input);
+        }
         if (input.longJump) start(Jump::Long,false,input);
         using Type=TrickJump::Type;
         switch (input.trick) {
@@ -199,6 +213,7 @@ private:
         track={action,mirror};
         if (action==Jump::Charging) track.charge(input);
         if (action==Jump::Slide) track.facing=input.slideYaw;
+        if (action==Jump::Horizontal) track.facing=input.horizontalYaw;
         if (action>=Jump::DodgeFront && action<=Jump::DodgeSide) track.facing=input.dodgeYaw;
     }
 };

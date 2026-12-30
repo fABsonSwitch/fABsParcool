@@ -84,8 +84,8 @@ void exercise(fs::path const& folder) {
     auto file = folder/"parcool.json";
     check(start(folder) && current()==Config{} && fs::exists(file), "fresh settings");
     auto doc = Json::parse(readText(file));
-    check(doc.size()==26 && doc.at("menuKey")==VK_END && doc.at("fastMove")==VK_LCONTROL && doc.at("enabled")==true &&
-          doc.at("wallJump")==true && doc.at("wallRun")==true &&
+    check(doc.size()==27 && doc.at("menuKey")==VK_END && doc.at("fastMove")==VK_LCONTROL && doc.at("enabled")==true &&
+          doc.at("wallJump")==true && doc.at("wallRun")==true && doc.at("horizontalWallRun")==true &&
           doc.at("dodge")==true && doc.at("vault")==true &&
           doc.at("dodgeKey")==VK_OEM_3 && doc.at("breakfall")==true &&
           doc.at("slide")==true && doc.at("trickJump")==true &&
@@ -98,7 +98,7 @@ void exercise(fs::path const& folder) {
     storeText(file,R"({"future":{"data":[1,2]},"fastRun":false})");
     check(start(folder) && !current().fastRun && current().fastSwim,"load missing fields with defaults");
     auto api=callbacks();
-    check(configure(api) && switches.size()==20 && sliders.size()==2 && buttons.size()==3 && commit,
+    check(configure(api) && switches.size()==21 && sliders.size()==2 && buttons.size()==3 && commit,
           "ModMenuBE controls");
     for (auto const& [key, option] : switches) {
         auto startValue=option.get();
@@ -160,7 +160,9 @@ void exercise(fs::path const& folder) {
     switches.at("wallJump").set(0);
     check(!current().wallJump && current().wallRun,"independent wall jump toggle");
     switches.at("wallRun").set(0);
-    check(!current().wallRun,"wall run off");
+    check(!current().wallRun && current().horizontalWallRun,"independent vertical wall run toggle");
+    switches.at("horizontalWallRun").set(0);
+    check(!current().horizontalWallRun,"horizontal wall run off");
     switches.at("crawl").set(0);
     switches.at("chargeJump").set(0);
     check(!current().crawl && !current().chargeJump && current().longJump,"independent charge and long jump");
@@ -222,7 +224,7 @@ void exercise(fs::path const& folder) {
                      R"({"slide":1})", R"({"trickJump":"false"})",
                      R"({"dodgeKey":70})", R"({"dodgeKey":192.0})", R"({"breakfall":"false"})",
                      R"({"dodge":"off"})", R"({"vault":0})",
-                     R"({"wallJump":"false"})", R"({"wallRun":1})",
+                     R"({"wallJump":"false"})", R"({"wallRun":1})", R"({"horizontalWallRun":0})",
                      R"({"menuKey":76})", R"({"menuKey":77})", R"({"menuKey":119})", R"({"menuKey":80})",
                      R"({"fastMove":162.0})", R"({"fastMove":4294967458})", R"({"enabled":"off"})",
                      R"({"hudX":0.4})", R"({"hudX":0,"hudY":2})", R"({"hudX":true,"hudY":0})"}) {
@@ -243,7 +245,7 @@ int main() {
         if (!fs::create_directory(folder)) return 2;
         parcool::settings::exercise(folder);
         if (!fs::remove(folder)) return 3;
-        std::cout<<"PASS ParCool settings, 20 toggles, 4 bindings, 2 sliders, 3 buttons, persistence and invalid input\n";
+        std::cout<<"PASS ParCool settings, 21 toggles, 4 bindings, 2 sliders, 3 buttons, persistence and invalid input\n";
         return 0;
     } catch (std::exception const& error) {
         std::cerr<<"FAIL "<<error.what()<<'\n';

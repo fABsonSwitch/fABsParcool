@@ -22,6 +22,8 @@ struct Jumps {
     std::optional<Dodge::Animation> dodge{}; // Start tick only
     float dodgeYaw{};
     bool wallJump{}, wallMirror{}, wallRun{};
+    bool horizontalWall{}, horizontalMirror{};
+    float horizontalYaw{}, horizontalDistance{};
     bool breakfall{}, roll{}; // Confirmed landing start only
 };
 void tick(::LocalPlayer& player, bool running, bool fastSwimming, bool enabled = true, Jumps jumps = {});

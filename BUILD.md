@@ -33,7 +33,7 @@ The source checks work before the client is built. Packaging requires the actual
 ## Verify the staged download
 
 ```powershell
-$version = '0.1.0-dev.5'
+$version = '0.1.0-dev.6'
 $archive = (Resolve-Path "build/dist/fABsParcool-$version-client.zip").Path
 python -B tools/package.py --verify $archive
 $env:PARCOOL_TEST_ZIP = $archive
