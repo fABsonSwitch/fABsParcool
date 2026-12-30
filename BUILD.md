@@ -1,0 +1,50 @@
+# fABs’ ParCool client build
+
+Target Minecraft Bedrock 1.26.60.5 on Windows x64 with LeviLamina 26.60.14 and levibuildscript 0.6.1. This client uses the [official LeviLamina template](https://github.com/LiteLDev/levilamina-mod-template/tree/82f3e2a1eab40c519eba0ed3427e8e779e6d99c3). [Template-CC0.txt](Template-CC0.txt) covers the template. Keep the original `fABsParcool.jpg` bytes intact.
+
+## Source requirements
+
+The client in `src/` exports `ll_mod_load`. The package check reads the `PARCOOL_BUILD` version marker without executing the DLL. Set `PARCOOL_JAR` to your local ParCool 4.0.2.0 JAR before generating the stamina sprites. The converter checks the source and round-trips each sprite before writing the header under `build/art/`.
+
+The version in `xmake.lua` and `lip.toml` must match. The loader writes the resolved client manifest into `bin/fABsParcool/`. ModMenuBE is optional. The launcher preserves `mods/fABsParcool/config/parcool.json`. Keep the filename in sync with the client and packaging tests if settings storage changes.
+
+## Build
+
+Use a Visual Studio x64 developer PowerShell session with the Windows SDK, C++ tools, clang-cl, xmake and Python 3.11 or newer. Run from the project root. For an offline build, first run the following with the path to a prepared SDK cache.
+
+```powershell
+. ./tools/LocalSdk.ps1 -ToolRoot 'C:/path/to/tool-cache'
+```
+
+The helper expects `xg/.xmake/packages/`, `llvm/bin/` and `xmake/xmake/` under that directory. It reads the LeviLamina client package, Bedrock data v26.60.5-client.22, prelink v0.8.8 and the two levibuildscript rules. It writes local configuration under `build/` and adjusts this process’s environment. A fresh shell without the helper uses the template’s normal xmake package resolver.
+
+```powershell
+python -B tools/convert_stamina.py "$env:PARCOOL_JAR"
+python -B tools/convert_pose.py "$env:PARCOOL_JAR"
+python -B tools/package.py --metadata
+python -B tests/test_package.py -v
+xmake f -p windows -a x64 -m release --target_type=client -y
+xmake -r -j 2
+python -B tools/package.py
+```
+
+The source checks work before the client is built. Packaging requires the actual compiled mod. The ZIP contains only `fABsParcool/manifest.json`, `fABsParcool/fABsParcool.dll` and `fABsParcool/fABsParcool.jpg`. The checksum sits alongside the ZIP. Use `--out-dir build/another-test` for a changed build of the same version to preserve earlier bytes.
+
+## Verify the staged download
+
+```powershell
+$version = '0.1.0-dev.5'
+$archive = (Resolve-Path "build/dist/fABsParcool-$version-client.zip").Path
+python -B tools/package.py --verify $archive
+$env:PARCOOL_TEST_ZIP = $archive
+python -B tests/test_package.py -v
+```
+
+In the shared workspace, also run the following with `$workspace` pointing at the directory containing the release checks.
+
+```powershell
+python -B "$workspace/ReleaseChecks/check_native_zip.py" $archive ./lip.toml client $version
+& "$workspace/Test-ModReleaseSignatures.ps1" -Archive $archive
+```
+
+Manual extraction into `mods/` and the launcher placement must both produce `mods/fABsParcool/fABsParcool.dll` with the manifest and original JPEG beside it. Before release, separately verify clean startup, visible gameplay, settings retention, the optional ModMenuBE icon and Playback compatibility in an isolated client. The source checks cannot establish those results.

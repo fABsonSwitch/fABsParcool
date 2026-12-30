@@ -1,0 +1,205 @@
+#pragma once
+
+#include "Pose.h"
+#include "PoseRender.h"
+
+namespace parcool::pose {
+enum class Jump : unsigned {
+    Back, Front, Side, Stride, Charging, Launch, Long,
+    Slide, Kong, Dash, Speed, Reverse, DodgeFront, DodgeBack, DodgeSide,
+    WallJump, WallRun, Roll, Tap, Count
+};
+using JumpClips = std::array<std::span<Keys const>,unsigned(Jump::Count)>;
+
+struct Timing {
+    int duration, in, out;
+    float maximum, rate;
+};
+// The group clock, animation progress, and fade durations are independent.
+constexpr std::array<Timing,unsigned(Jump::Count)> timing{{
+    {16,2,6,14,1}, {14,2,4,15,1.071f}, {14,2,4,12,1}, {14,2,5,13,1},
+    {0,0,5,10,0}, {15,0,5,13,1}, {26,0,6,30,1.5f},
+    {0,6,8,8,1.75f}, {13,0,4,15,1.2f}, {15,0,4,15,1.2f},
+    {15,0,6,15,1}, {15,0,6,15,1},
+    {16,2,4,20,1.5f}, {17,2,3,20,1.25f}, {16,5,2,25,1.75f},
+    {13,1,4,15,1.2f}, {12,1,4,15,1.25f}, {12,2,4,10,1}, {13,0,4,10,1}
+}};
+
+struct JumpTrack {
+    Jump action{};
+    bool mirror{};
+    int age{}, release{-1};
+    float previous{}, current{}, facing{};
+
+    Timing rule() const noexcept { return timing[unsigned(action)]; }
+    void charge(render::Jumps const& input) noexcept {
+        previous=unit(input.oldCharge)*10.f;
+        current=unit(input.charge)*10.f;
+    }
+    bool advance(bool grounded, render::Jumps const& input) noexcept {
+        auto const spec=rule();
+        if (spec.duration && ++age>=spec.duration) return false;
+        if (action==Jump::Charging) {
+            if (!input.charging && release<0) release=0;
+            charge(input);
+        } else if (action==Jump::Slide) {
+            if (!input.slide && release<0) release=0;
+            if (age<spec.in) ++age;
+            previous=Phase::wrap(current,spec.maximum);
+            current=previous+spec.rate;
+        } else {
+            // Vault and Dodge have independent one-shot groups. Only the
+            // trick and long jump sets terminate early on touching ground.
+            if (grounded && (action<=Jump::Stride || action==Jump::Long) && release<0) release=0;
+            previous=current;
+            current=(std::min)(spec.maximum,current+spec.rate);
+        }
+        return release<0 || ++release<spec.out;
+    }
+    float weight(float partial) const noexcept {
+        auto const spec=rule();
+        auto const t=float(age)+unit(partial);
+        float blend=1.f;
+        if (release>=0) blend=ease(1.f-(float(release)+unit(partial))/float(spec.out));
+        else if (spec.in && t<float(spec.in)) blend=ease(t/float(spec.in));
+        else if (spec.duration && t>=float(spec.duration-spec.out))
+            blend=ease((float(spec.duration)-t)/float(spec.out));
+        return blend>=.99f ? 1.f : blend;
+    }
+    Sample sample(JumpClips const& clips,View view) const noexcept {
+        auto const clip=clips[unsigned(action)];
+        if (clip.empty() || view.fallFlying || view.passenger || !view.animationEnabled ||
+            (view.firstPerson && !view.fpvEnabled)) return {};
+        auto at=previous+unit(view.partial)*(current-previous);
+        if (action==Jump::Slide) at=Phase::wrap(at,rule().maximum);
+        Sample result{{},weight(view.partial),!view.firstPerson};
+        constexpr std::array<Bone,Count> reflected{Body,Head,LeftArm,RightArm,LeftLeg,RightLeg};
+        for (unsigned i=0;i<Count;++i) {
+            auto& p=result.parts[i];
+            p=channel(clip,mirror?reflected[i]:Bone(i),at);
+            if (mirror) {
+                p.translation.x=-p.translation.x;
+                p.rotation.y=-p.rotation.y;
+                p.rotation.z=-p.rotation.z;
+            }
+            p.rotation=normalize(p.rotation);
+        }
+        bool directed=action==Jump::Slide || (action>=Jump::DodgeFront && action<=Jump::DodgeSide);
+        auto const angle=.5f*radians(view.bodyYaw-(directed ? facing : view.headYaw));
+        Quat yaw{std::cos(angle),0,std::sin(angle),0};
+        if (action==Jump::Charging || action==Jump::Launch || directed) {
+            // lock_body is appended after the pose, including its translation.
+            auto& body=result.parts[Body];
+            auto const p=body.translation;
+            auto const moved=multiply(multiply(yaw,{0,p.x,p.y,p.z}),{yaw.w,0,-yaw.y,0});
+            body.translation={moved.x,moved.y,moved.z};
+            body.rotation=multiply(yaw,body.rotation);
+        } else if (action==Jump::Long || action==Jump::Tap) {
+            // lock_head_front precedes the authored long jump or tap landing.
+            auto& q=result.parts[Head].rotation;
+            q=multiply(q,multiply(yaw,pitch(radians(-view.pitchDegrees))));
+        }
+        return result;
+    }
+};
+
+inline Sample overlay(Sample base, Sample const& upper) noexcept {
+    if (!(upper.blend>0)) return base;
+    if (!(base.blend>0) || upper.blend>=1.f) return upper;
+    for (unsigned i=0;i<Count;++i) {
+        auto& part=base.parts[i];
+        auto const& added=upper.parts[i];
+        auto& a=part.translation;
+        auto const& b=added.translation;
+        a.x+=upper.blend*(b.x-a.x);
+        a.y+=upper.blend*(b.y-a.y);
+        a.z+=upper.blend*(b.z-a.z);
+        auto& q=part.rotation;
+        auto const delta=multiply({q.w,-q.x,-q.y,-q.z},added.rotation);
+        q=multiply(q,fromIdentity(delta,upper.blend));
+    }
+    base.blend=(std::max)(base.blend,upper.blend);
+    return base;
+}
+
+// One working set per Java animation ID. Forward's four entries share one ID.
+struct JumpStack {
+    std::array<JumpTrack,16> tracks{};
+    unsigned count{};
+
+    void step(bool grounded, render::Jumps const& input, unsigned choice, bool crawling=false) noexcept {
+        unsigned kept{};
+        for (unsigned i=0;i<count;++i) {
+            if ((!crawling || tracks[i].action==Jump::Slide) && tracks[i].advance(grounded,input))
+                tracks[kept++]=tracks[i];
+        }
+        count=kept;
+        if (input.slide && std::isfinite(input.slideYaw)) {
+            bool sliding=false;
+            for (unsigned i=0;i<count;++i)
+                if (tracks[i].action==Jump::Slide && tracks[i].release<0) sliding=true;
+            if (!sliding) start(Jump::Slide,false,input);
+        }
+        if (crawling) return;
+        if (input.longJump) start(Jump::Long,false,input);
+        using Type=TrickJump::Type;
+        switch (input.trick) {
+        case Type::Back: start(Jump::Back,false,input); break;
+        case Type::Forward:
+            // The source list has two front flips, one side flip and one mirror.
+            start((choice&3)<2 ? Jump::Front : Jump::Side,(choice&3)==3,input);
+            break;
+        case Type::Stride: start(Jump::Stride,input.strideMirror,input); break;
+        default: break;
+        }
+        if (input.charging) {
+            bool hasCharge=false;
+            for (unsigned i=0;i<count;++i)
+                if (tracks[i].action==Jump::Charging && tracks[i].release<0) hasCharge=true;
+            if (!hasCharge) start(Jump::Charging,false,input);
+        }
+        if (input.chargeJump) start(Jump::Launch,false,input);
+        if (input.vault) {
+            using V=Vault::Type;
+            if (*input.vault==V::Forward) start((choice&1)?Jump::Dash:Jump::Kong,false,input);
+            else if (*input.vault==V::Left || *input.vault==V::Right)
+                start((choice&1)?Jump::Reverse:Jump::Speed,*input.vault==V::Right,input);
+        }
+        if (input.dodge && std::isfinite(input.dodgeYaw)) {
+            using D=Dodge::Animation;
+            switch (*input.dodge) {
+            case D::Back: start(Jump::DodgeBack,false,input); break;
+            case D::Front: start(Jump::DodgeFront,false,input); break;
+            case D::Right: case D::Left: start(Jump::DodgeSide,*input.dodge==D::Left,input); break;
+            }
+        }
+        if (input.wallJump) start(Jump::WallJump,input.wallMirror,input);
+        if (input.wallRun) start(Jump::WallRun,false,input);
+        if (input.breakfall) start(input.roll?Jump::Roll:Jump::Tap,false,input);
+    }
+    Sample compose(Sample base, JumpClips const& clips, View view) const noexcept {
+        for (unsigned i=0;i<count;++i) base=overlay(base,tracks[i].sample(clips,view));
+        return base;
+    }
+private:
+    void start(Jump action, bool mirror, render::Jumps const& input) noexcept {
+        auto id=[](Jump j) {
+            if (j==Jump::Side) return Jump::Front;
+            if (j==Jump::Dash) return Jump::Kong;
+            if (j==Jump::Reverse) return Jump::Speed;
+            return j;
+        };
+        for (unsigned i=0;i<count;++i) if (id(tracks[i].action)==id(action)) {
+            for (unsigned k=i+1;k<count;++k) tracks[k-1]=tracks[k];
+            --count;
+            break;
+        }
+        if (count>=tracks.size()) return;
+        auto& track=tracks[count++];
+        track={action,mirror};
+        if (action==Jump::Charging) track.charge(input);
+        if (action==Jump::Slide) track.facing=input.slideYaw;
+        if (action>=Jump::DodgeFront && action<=Jump::DodgeSide) track.facing=input.dodgeYaw;
+    }
+};
+} // namespace parcool::pose

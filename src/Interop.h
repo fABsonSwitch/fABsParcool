@@ -1,0 +1,17 @@
+#pragma once
+
+#include <cstdint>
+
+namespace parcool::interop {
+
+// Publish only the local simulation. Clear when the actor goes away or on disable.
+void publish(std::uint64_t actor, bool running, bool fastSwimming, float stamina,
+             float maximum, bool exhausted) noexcept;
+void reset() noexcept;
+
+// Live speed gates. Call outside game-state locks. Ordinary combat alone is allowed.
+[[nodiscard]] bool blocked(std::uint64_t actor) noexcept;
+[[nodiscard]] bool epicCombat() noexcept;
+[[nodiscard]] bool replaying() noexcept;
+
+} // namespace parcool::interop

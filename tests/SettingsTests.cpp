@@ -1,0 +1,252 @@
+// Standalone Windows test translation unit. Compile this file alone with C++20 and nlohmann/json.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define PARCOOL_SETTINGS_TEST
+#include "../src/Settings.cpp"
+#include <cstring>
+#include <iostream>
+#include <limits>
+#include <map>
+#include <string_view>
+
+namespace parcool::settings {
+namespace {
+void check(bool value, Text what) {
+    if (!value) throw std::runtime_error(what);
+}
+template<class T> struct Widget {
+    Api::Get<T> read{};
+    Api::Set<T> change{};
+    void* data{};
+    T get() const { return read(data); }
+    void set(T value) const { change(data, value); }
+};
+std::map<std::string, Widget<int>> switches;
+std::map<std::string, Widget<double>> sliders;
+std::map<std::string, Api::Action> buttons;
+Widget<int64_t> binding, shortcut, crawlShortcut, dodgeShortcut;
+Api::Action commit{};
+
+Api callbacks() {
+    Api api{};
+    api.beginScreen = [](Text mod, Text) -> int { return std::string_view(mod) == id; };
+    api.addCategory = [](Text, Text, Text) { return 1; };
+    api.addBool = [](Text, Text key, Text, Text tip, Api::Get<int> get, Api::Set<int> set, void* data) -> int {
+        return *tip && switches.emplace(key, Widget<int>{get, set, data}).second;
+    };
+    api.addEnum = [](Text, Text key, Text, Text, Text choices, Api::Get<int64_t> get,
+                     Api::Set<int64_t> set, void* data) -> int {
+        if (std::string_view(key) == "fastMove") {
+            constexpr char menu[] = "Left Control\0Right Control\0Unbound\0";
+            if (std::memcmp(choices, menu, sizeof(menu))) return 0;
+            binding = {get, set, data};
+        } else if (std::string_view(key) == "crawlKey") {
+            constexpr char menu[] = "F\0V\0C\0F17\0F18\0Unbound\0";
+            if (std::memcmp(choices, menu, sizeof(menu))) return 0;
+            crawlShortcut = {get, set, data};
+        } else if (std::string_view(key) == "dodgeKey") {
+            constexpr char menu[] = "Backtick (US)\0Comma\0Period\0R\0F19\0F20\0Unbound\0";
+            if (std::memcmp(choices, menu, sizeof(menu))) return 0;
+            dodgeShortcut = {get, set, data};
+        } else {
+            constexpr char menu[] = "End\0Delete\0F13\0F14\0F15\0F16\0Unbound\0";
+            if (std::string_view(key) != "menuKey" || std::memcmp(choices, menu, sizeof(menu))) return 0;
+            shortcut = {get, set, data};
+        }
+        return 1;
+    };
+    api.addFloat = [](Text, Text key, Text, Text, double minimum, double maximum, double step, Text format,
+                      Api::Get<double> get, Api::Set<double> set, void* data) -> int {
+        return minimum == 0 && maximum == 100 && step == .5 && std::string_view(format) == "%.1f%%" &&
+               sliders.emplace(key, Widget<double>{get, set, data}).second;
+    };
+    api.addButton = [](Text, Text key, Text, Text, Api::Action action, void* data) -> int {
+        return !data && buttons.emplace(key, action).second;
+    };
+    api.setOnSave = [](Text, Api::Action action, void* data) -> int {
+        commit = action;
+        return !data;
+    };
+    api.unregister = [](Text) { return 1; };
+    return api;
+}
+std::string readText(fs::path const& file) {
+    std::ifstream f(file,std::ios::binary);
+    return {std::istreambuf_iterator<char>(f), {}};
+}
+void storeText(fs::path const& file, std::string const& text) {
+    std::ofstream f(file,std::ios::binary);
+    f << text;
+    check(f.good(),"write test input");
+}
+void exercise(fs::path const& folder) {
+    auto file = folder/"parcool.json";
+    check(start(folder) && current()==Config{} && fs::exists(file), "fresh settings");
+    auto doc = Json::parse(readText(file));
+    check(doc.size()==26 && doc.at("menuKey")==VK_END && doc.at("fastMove")==VK_LCONTROL && doc.at("enabled")==true &&
+          doc.at("wallJump")==true && doc.at("wallRun")==true &&
+          doc.at("dodge")==true && doc.at("vault")==true &&
+          doc.at("dodgeKey")==VK_OEM_3 && doc.at("breakfall")==true &&
+          doc.at("slide")==true && doc.at("trickJump")==true &&
+          doc.at("crawlKey")=='F' && doc.at("crawl")==true && doc.at("chargeJump")==true && doc.at("longJump")==true &&
+          doc.at("superSprint")==true && doc.at("enableActionsWithSprint")==false &&
+          doc.at("fastRun")==true && doc.at("fastSwim")==true && doc.at("useStamina")==true &&
+          doc.at("skillTree")==true && doc.at("showAlways")==false && doc.at("hideAutomatically")==true &&
+          doc.at("showStatus")==true && doc.at("hudX")==-1 && doc.at("hudY")==-1, "default values");
+    check(stop(),"stop without ModMenuBE");
+    storeText(file,R"({"future":{"data":[1,2]},"fastRun":false})");
+    check(start(folder) && !current().fastRun && current().fastSwim,"load missing fields with defaults");
+    auto api=callbacks();
+    check(configure(api) && switches.size()==20 && sliders.size()==2 && buttons.size()==3 && commit,
+          "ModMenuBE controls");
+    for (auto const& [key, option] : switches) {
+        auto startValue=option.get();
+        option.set(!startValue);
+        check(option.get()!=startValue,"toggle");
+        option.set(startValue);
+        check(option.get()==startValue,"restore toggle");
+    }
+    binding.set(1);
+    check(current().fastMove==VK_RCONTROL && binding.get()==1,"right control");
+    for (int invalid : {-1,3,int('P'),int('A'),VK_CONTROL,VK_LCONTROL}) binding.set(invalid);
+    check(current().fastMove==VK_RCONTROL,"invalid enum index");
+    binding.set(2);
+    check(current().fastMove==0 && binding.get()==2,"unbound");
+    binding.set(0);
+    check(current().fastMove==VK_LCONTROL && binding.get()==0,"left control restored");
+    binding.set(1);
+    check(current().menuBinding(false)==VK_END && current().menuBinding(true)==0 &&
+          current().menuKey==VK_END,"full keyboard reserves End");
+    int index=0;
+    for (int key : {VK_END,VK_DELETE,VK_F13,VK_F14,VK_F15,VK_F16,0}) {
+        shortcut.set(index);
+        check(shortcut.get()==index && current().menuBinding(false)==key &&
+              current().menuBinding(true)==(key==VK_END?0:key),"learn action shortcut");
+        ++index;
+    }
+    shortcut.set(0);
+    check(current().menuKey==VK_END,"End restored");
+    shortcut.set(1);
+    check(current().menuKey==VK_DELETE && current().fastMove==VK_RCONTROL,"independent keys");
+    index=0;
+    for (int key : {int('F'),int('V'),int('C'),VK_F17,VK_F18,0}) {
+        crawlShortcut.set(index);
+        check(crawlShortcut.get()==index && current().crawlKey==key && current().crawlBinding(false)==key &&
+              current().crawlBinding(true)==(key=='C'?0:key),"crawl shortcut");
+        ++index;
+    }
+    crawlShortcut.set(1);
+    for (int invalid : {-1,6,VK_END,int('F')}) crawlShortcut.set(invalid);
+    check(current().crawlKey=='V' && current().menuKey==VK_DELETE && current().fastMove==VK_RCONTROL,
+          "crawl shortcut independent and invalid choices ignored");
+    index=0;
+    for (int key : {VK_OEM_3,VK_OEM_COMMA,VK_OEM_PERIOD,int('R'),VK_F19,VK_F20,0}) {
+        dodgeShortcut.set(index);
+        check(dodgeShortcut.get()==index && current().dodgeKey==key && current().dodgeBinding(false)==key &&
+              current().dodgeBinding(true)==key,"dodge and breakfall shortcut");
+        ++index;
+    }
+    dodgeShortcut.set(2);
+    for (int invalid : {-1,7,VK_END,int('R')}) dodgeShortcut.set(invalid);
+    check(current().dodgeKey==VK_OEM_PERIOD && current().crawlKey=='V' && current().breakfall,
+          "breakfall shortcut independent and invalid choices ignored");
+    switches.at("breakfall").set(0);
+    check(!current().breakfall && current().crawl && current().dodge,"independent breakfall toggle");
+    switches.at("dodge").set(0);
+    check(!current().dodge && current().vault,"independent dodge toggle");
+    switches.at("vault").set(0);
+    check(!current().vault,"vault off");
+    switches.at("wallJump").set(0);
+    check(!current().wallJump && current().wallRun,"independent wall jump toggle");
+    switches.at("wallRun").set(0);
+    check(!current().wallRun,"wall run off");
+    switches.at("crawl").set(0);
+    switches.at("chargeJump").set(0);
+    check(!current().crawl && !current().chargeJump && current().longJump,"independent charge and long jump");
+    switches.at("longJump").set(0);
+    check(!current().longJump,"long jump off");
+    check(current().slide && current().trickJump,"missing action settings default on");
+    switches.at("slide").set(0);
+    check(!current().slide && current().trickJump,"independent slide toggle");
+    switches.at("trickJump").set(0);
+    check(!current().trickJump,"trick jump off");
+    switches.at("enabled").set(0);
+    switches.at("superSprint").set(0);
+    switches.at("enableActionsWithSprint").set(1);
+    check(!current().superSprint && current().enableActionsWithSprint && !current().fastRun && current().fastSwim,
+          "super sprint, fast run and swim are independent");
+    switches.at("useStamina").set(0);
+    switches.at("skillTree").set(0);
+    switches.at("showAlways").set(1);
+    switches.at("hideAutomatically").set(0);
+    switches.at("showStatus").set(0);
+    sliders.at("hudX").set(12.5);
+    check(current().hudX==.125f && current().hudY==0.f,"first custom position from bottom");
+    sliders.at("hudY").set(62.5);
+    sliders.at("hudX").set(std::numeric_limits<double>::quiet_NaN());
+    check(sliders.at("hudX").get()==12.5 && sliders.at("hudY").get()==62.5,"percent conversion");
+    buttons.at("moveHud")(nullptr);
+    check(!takeLearnRequest() && takeMoveRequest() && !takeMoveRequest(),"move request consumed once");
+    buttons.at("moveHud")(nullptr);
+    buttons.at("learn")(nullptr);
+    check(!takeMoveRequest() && takeLearnRequest() && !takeLearnRequest(),"newest request wins");
+    commit(nullptr);
+    auto saved=current();
+    check(Json::parse(readText(file)).at("future").at("data").size()==2,"preserve unknown fields");
+    check(stop() && start(folder) && current()==saved,"all settings survive restart");
+    moveHud(-.1f,1.3f);
+    check(current().hudX==0 && current().hudY==1,"clamp editor coordinates");
+    moveHud(.25f,.75f);
+    moveHud(std::numeric_limits<float>::infinity(),0);
+    check(stop() && start(folder) && current().hudX==.25f && current().hudY==.75f,"persist editor position");
+    auto before=readText(file);
+    auto temp=file;
+    temp += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+    storeText(temp,"occupied");
+    moveHud(.9f,.9f);
+    check(readText(file)==before && readText(temp)=="occupied" && current().hudX==.25f,
+          "failed save leaves both files intact");
+    fs::remove(temp);
+    buttons.at("moveHud")(nullptr);
+    buttons.at("resetHud")(nullptr);
+    check(!takeMoveRequest() && stop() && start(folder) && current().hudX==-1 && current().hudY==-1,
+          "HUD reset");
+    check(!current().skillTree && !current().useStamina && current().fastMove==VK_RCONTROL,
+          "reset changes only HUD placement");
+    buttons.at("learn")(nullptr);
+    check(stop() && !takeLearnRequest(),"unload clears pending events");
+    for (Text bad : {"", "[]", "{", R"({"fastMove":17})", R"({"fastMove":65})",
+                     R"({"crawlKey":17})", R"({"crawlKey":70.0})", R"({"crawl":1})",
+                     R"({"chargeJump":"on"})", R"({"longJump":null})",
+                     R"({"slide":1})", R"({"trickJump":"false"})",
+                     R"({"dodgeKey":70})", R"({"dodgeKey":192.0})", R"({"breakfall":"false"})",
+                     R"({"dodge":"off"})", R"({"vault":0})",
+                     R"({"wallJump":"false"})", R"({"wallRun":1})",
+                     R"({"menuKey":76})", R"({"menuKey":77})", R"({"menuKey":119})", R"({"menuKey":80})",
+                     R"({"fastMove":162.0})", R"({"fastMove":4294967458})", R"({"enabled":"off"})",
+                     R"({"hudX":0.4})", R"({"hudX":0,"hudY":2})", R"({"hudX":true,"hudY":0})"}) {
+        storeText(file,bad);
+        check(!start(folder) && readText(file)==bad,"invalid JSON or value preserved");
+    }
+    storeText(file,std::string(65537,' '));
+    check(!start(folder) && fs::file_size(file)==65537,"size limit");
+    fs::remove(file);
+}
+} // namespace
+} // namespace parcool::settings
+
+int main() {
+    namespace fs=std::filesystem;
+    auto folder=fs::temp_directory_path()/("parcool-settings-"+std::to_string(GetCurrentProcessId()));
+    try {
+        if (!fs::create_directory(folder)) return 2;
+        parcool::settings::exercise(folder);
+        if (!fs::remove(folder)) return 3;
+        std::cout<<"PASS ParCool settings, 20 toggles, 4 bindings, 2 sliders, 3 buttons, persistence and invalid input\n";
+        return 0;
+    } catch (std::exception const& error) {
+        std::cerr<<"FAIL "<<error.what()<<'\n';
+        return 1;
+    }
+}

@@ -1,0 +1,20 @@
+{
+    "name": "${modName}",
+    "entry": "${modFile}",
+    "version": "${modVersion}",
+    "type": "native",
+    "platform": "${modPlatform}",
+    "author": "fABsonSwitch",
+    "description": "Parkour movement for the Minecraft Bedrock Windows client.",
+    "optionalDependencies": [
+        { "name": "ModMenuBE" }
+    ],
+    "modmenu": {
+        "name": "fABs’ ParCool",
+        "icon": "fABsParcool.jpg",
+        "links": {
+            "source": "https://github.com/fABsonSwitch/fABsParcool",
+            "issues": "https://github.com/fABsonSwitch/fABsParcool/issues"
+        }
+    }
+}

@@ -1,0 +1,85 @@
+"""Check packaging rules without compiling, loading or fabricating a DLL."""
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+import os
+import shutil
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import package as client
+
+
+class ClientPackage(unittest.TestCase):
+    def setUp(self):
+        work = ROOT / "build"
+        work.mkdir(exist_ok=True)
+        folder = TemporaryDirectory(dir=work)
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        for name in ("xmake.lua", "manifest.json", "lip.toml", client.LOGO):
+            shutil.copyfile(ROOT / name, self.root / name)
+
+    def test_identity(self):
+        version, filename, manifest, _ = client.metadata(self.root)
+        self.assertEqual(filename, f"fABsParcool-{version}-client.zip")
+        self.assertEqual(manifest["entry"], "fABsParcool.dll")
+        self.assertEqual(manifest["platform"], "client")
+        self.assertEqual(manifest["version"], version)
+        self.assertEqual(manifest["modmenu"]["icon"], "fABsParcool.jpg")
+
+    def test_reject_launcher_drift(self):
+        path = self.root / "lip.toml"
+        original = path.read_text("utf-8")
+        for old,new in (('side = "client"', 'side = "server"'), ('win-x64', 'win-arm64'),
+                        ('26.60.14', '26.60.13'), ('client.zip', 'server.zip'),
+                        ('dest = "mods/', 'dest = "mods/fABsParcool/'),
+                        ('config/parcool.json', 'config/'), ('fABsParcool.jpg', 'icon.png')):
+            with self.subTest(old=old):
+                self.assertIn(old,original)
+                path.write_text(original.replace(old,new),"utf-8")
+                with self.assertRaises(ValueError):
+                    client.metadata(self.root)
+
+    def test_reject_modified_logo(self):
+        path = self.root / client.LOGO
+        path.write_bytes(path.read_bytes()[:-1])
+        with self.assertRaisesRegex(ValueError,"JPEG"):
+            client.metadata(self.root)
+
+    def test_reject_version_drift(self):
+        path = self.root / "xmake.lua"
+        version = client.metadata(self.root)[0]
+        path.write_text(path.read_text("utf-8").replace(version,"0.0.0"),"utf-8")
+        with self.assertRaisesRegex(ValueError,"xmake version"):
+            client.metadata(self.root)
+
+    def test_missing_build_never_creates_zip(self):
+        with self.assertRaisesRegex(ValueError,"build the real client"):
+            client.package(self.root)
+        self.assertFalse((self.root/"build/dist").exists())
+
+    def test_reject_extra_or_loose_files(self):
+        for path in ("manifest.json", "fABsParcool/fABsParcool/manifest.json",
+                     "fABsParcool/config/parcool.json", "fABsParcool/../manifest.json"):
+            raw = BytesIO()
+            with ZipFile(raw,"w") as z:
+                z.writestr(path, (self.root/"manifest.json").read_bytes())
+            with self.assertRaisesRegex(ValueError,"ZIP layout"):
+                client.verify_bytes(raw.getvalue(),self.root)
+
+    @unittest.skipUnless(os.environ.get("PARCOOL_TEST_ZIP"), "provide the compiled client ZIP for release checks")
+    def test_staged_archive(self):
+        path = Path(os.environ["PARCOOL_TEST_ZIP"])
+        client.verify(path, self.root)
+        with ZipFile(path) as archive:
+            for name in client.CONTENTS:
+                self.assertEqual(archive.read(client.NAME+"/"+name),
+                                 (ROOT / "bin" / client.NAME / name).read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()

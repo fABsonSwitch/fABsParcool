@@ -1,0 +1,142 @@
+#include "../src/Slide.h"
+#include "../src/SuperSprint.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
+
+namespace {
+using namespace parcool;
+
+void check(bool passed, int line) {
+    if (passed) return;
+    std::fprintf(stderr, "Slide check failed at line %d\n", line);
+    std::exit(EXIT_FAILURE);
+}
+#define CHECK(condition) check((condition), __LINE__)
+
+void testJavaGrid() {
+    // ParCool 4.0.2.0 Slide.canStart(RequestContext) with the original
+    // EntityUtil and velocity supplier. Yaw and speed change after start.
+    struct Speed {
+        float  player;
+        double initial;
+    };
+    constexpr Speed speeds[] = {
+        {0,     0                 },
+        {.1f,   .27533041313290596},
+        {.13f,  .3579295054078102 },
+        {.15f,  .4129956290125847 },
+        {.156f, .42951542884111404},
+        {.21f,  .5781938508152962 }
+    };
+    struct Direction {
+        float  yaw;
+        double x, z;
+    };
+    constexpr Direction directions[] = {
+        {0,    0,                  1                 },
+        {45,   -.7071067811865475, .7071067811865476 },
+        {90,   -1,                 0                 },
+        {145,  -.5735764363510459, -.8191520442889919},
+        {-90,  1,                  0                 },
+        {-179, .01745240643728344, -.9998476951563913}
+    };
+    Motion motion;
+    int    samples = 0;
+    for (auto speed : speeds) {
+        for (auto direction : directions) {
+            Slide slide;
+            slide.step({}, motion, false, false, 0, 0);
+            slide.step({}, motion, false, false, 0, 0);
+            for (int tick = 0; tick <= 20; ++tick) {
+                slide.step(
+                    {},
+                    motion,
+                    true,
+                    tick == 0,
+                    tick == 0 ? direction.yaw : 176.f,
+                    tick == 0 ? speed.player : .03f
+                );
+                CHECK(slide.doingTick == tick && slide.doing == (tick < 20));
+                CHECK(slide.started == (tick == 0) && slide.finished == (tick == 20));
+                double const amount = tick < 20 ? speed.initial * (1.0 - .015 * tick) : 0.0;
+                CHECK(std::abs(slide.x - direction.x * amount) < 1e-12);
+                CHECK(std::abs(slide.z - direction.z * amount) < 1e-12);
+                ++samples;
+            }
+            slide.step({}, motion, true, false, 0, 0);
+            CHECK(!slide.doing && !slide.finished && !slide.started);
+        }
+    }
+    CHECK(samples == 756);
+}
+
+void testCrawlRequest(bool substitute) {
+    Input       input{.fastMove = !substitute, .forward = true, .sprinting = true, .onGround = true};
+    Motion      motion;
+    SuperSprint sprint;
+    Crawl       crawl;
+    Slide       slide;
+    for (int tick = 0; tick < 28; ++tick) {
+        input.runBlocked = crawl.doing;
+        motion.step(input);
+        sprint.step(input, motion, substitute);
+        crawl.step(input, motion, CrawlInput{.active = tick >= 3}, sprint.doing);
+        slide.step(input, motion, crawl, 0, .13f);
+        CHECK(crawl.requestSlide == (tick == 3));
+        CHECK(slide.doing == (tick >= 3 && tick < 23));
+        CHECK(slide.finished == (tick == 23));
+        CHECK(crawl.doing == (tick >= 3));
+        if (tick >= 3) input.sprinting = false;
+    }
+    CHECK(motion.stamina == (substitute ? 2000 : 1996));
+}
+
+void testStopsAndGates() {
+    Input  input;
+    Motion motion;
+    Slide  slide;
+    slide.step(input, motion, true, true, 0, .13f);
+    CHECK(!slide.doing);
+    slide.step(input, motion, true, true, 0, .13f);
+    CHECK(!slide.doing);
+    slide.step(input, motion, true, false, 0, .13f);
+    CHECK(!slide.doing);
+    slide.step(input, motion, true, true, 0, .13f, false);
+    CHECK(!slide.doing);
+    slide.step(input, motion, true, false, 0, .13f);
+    CHECK(!slide.doing); // A rejected request does not linger until permission changes.
+    slide.step(input, motion, true, true, 0, .13f);
+    CHECK(slide.doing);
+    slide.step(input, motion, true, false, 0, .13f);
+    CHECK(slide.doingTick == 1);
+    slide.step(input, motion, false, false, 0, .13f);
+    CHECK(!slide.doing && slide.finished && slide.doingTick == 0);
+    slide.step(input, motion, true, true, 0, .13f);
+    CHECK(!slide.doing);
+    slide.step(input, motion, true, true, 0, .13f);
+    CHECK(slide.started);
+    for (auto flag : {&Input::enabled, &Input::spectator, &Input::flying, &Input::fallFlying, &Input::inFluid}) {
+        Slide blocked = slide;
+        Input state   = input;
+        state.*flag   = !(state.*flag);
+        blocked.step(state, motion, true, false, 0, .13f);
+        CHECK(blocked.finished && !blocked.doing);
+    }
+    motion.exhausted = true;
+    slide.step(input, motion, true, false, 0, .13f);
+    CHECK(slide.finished && !slide.doing);
+    slide.reset();
+    CHECK(!slide.started && !slide.finished && slide.x == 0 && slide.z == 0);
+}
+} // namespace
+
+int main() {
+    testJavaGrid();
+    testCrawlRequest(false);
+    testCrawlRequest(true);
+    testStopsAndGates();
+    std::puts("PASS Slide 756 Java samples, sprint/crawl transitions, cancellation and restart gates");
+}
