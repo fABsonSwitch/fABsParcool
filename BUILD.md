@@ -14,7 +14,7 @@ With JDK 21 or later and MSVC on PATH, run these from the project root. The firs
 
 ```powershell
 python -B tests/grapple/reference.py "$env:PARCOOL_JAR"
-foreach ($name in 'GrapplePhysicsTests','GrappleGeometryTests','GrappleTests','GrappleInputTests') {
+foreach ($name in 'GrapplePhysicsTests','GrappleGeometryTests','GrappleTests','GrappleInputTests','GrapplePathTests') {
     cl /nologo /std:c++20 /EHsc /W4 /WX /O2 "tests/$name.cpp" "/Fobuild/motion/$name.obj" "/Febuild/motion/$name.exe"
     if ($LASTEXITCODE) { throw "$name failed to compile" }
     & "./build/motion/$name.exe"
