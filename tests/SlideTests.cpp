@@ -64,6 +64,13 @@ void testJavaGrid() {
                 double const amount = tick < 20 ? speed.initial * (1.0 - .015 * tick) : 0.0;
                 CHECK(std::abs(slide.x - direction.x * amount) < 1e-12);
                 CHECK(std::abs(slide.z - direction.z * amount) < 1e-12);
+                auto const next=slide.nextStep();
+                CHECK(next.has_value()==(tick<19));
+                if(next){
+                    double const expected=speed.initial*(1.-.015*(tick+1));
+                    CHECK(std::abs(next->x-direction.x*expected)<1e-12);
+                    CHECK(std::abs(next->z-direction.z*expected)<1e-12);
+                }
                 ++samples;
             }
             slide.step({}, motion, true, false, 0, 0);

@@ -18,6 +18,7 @@
 #include "ll/api/memory/Hook.h"
 #include "mc/deps/ecs/WeakEntityRef.h"
 #include "mc/entity/systems/DefaultMoveSystems.h"
+#include "mc/entity/components/MobTravelComponent.h"
 #endif
 
 #include <atomic>
@@ -120,6 +121,7 @@ struct Travel {
 Travel clientTravel, hostTravel;
 Travel integratedPlayer;
 std::atomic_bool skydive{};
+Travel clientStep, hostStep;
 bool installed{};
 
 // An integrated server tick may process zero, one or multiple movement
@@ -141,6 +143,21 @@ void skyStep(::AABBShapeComponent const& shape, ::StateVectorComponent& motion) 
 
 bool physical(::AABBShapeComponent const& shape) {
     return nearHeight(shape.mAABB->max.y - shape.mAABB->min.y, .6f);
+}
+
+// The address only finds a candidate. Confirm the player behind it before
+// changing a travel step, in case storage was reused after leaving a world.
+bool owns(Travel& travel, ::AABBShapeComponent const& shape) noexcept {
+    if (travel.shape.load() != &shape) return false;
+    try {
+        auto const snapshot = travel.target.load();
+        if (!snapshot) return false;
+        auto actor = snapshot->ref.tryUnwrap<::Actor>();
+        return actor && &*actor->mBuiltInComponents->mAABBShapeComponent == &shape &&
+               actor->hasRuntimeID() && actor->getRuntimeID().rawID == snapshot->id &&
+               static_cast<int>(actor->getDimensionId()) == snapshot->dimension && actor->isAlive() &&
+               !actor->isInWater() && !actor->isGliding() && !actor->getVehicle() && !actor->isSpectator();
+    } catch (...) { return false; }
 }
 
 bool prepare(Travel& travel, ::AABBShapeComponent const& shape) noexcept {
@@ -187,7 +204,24 @@ LL_STATIC_HOOK(
                    : hostTravel.shape.load() == &shape ? &hostTravel : nullptr;
     bool const watched = sample && prepare(*sample, shape);
     if (skydive.load() && integratedPlayer.shape.load()==&shape) skyStep(shape,motion);
-    origin(context, ground, snow, equipment, input, shape, rotation, flags, fall, travel, motion, region);
+    // Slide and Dodge supply the entire horizontal velocity. Bedrock's
+    // native crawl can add forward acceleration a second time, with
+    // different sprint flags on the client and the integrated host. Only
+    // suppress that input for this travel step. Leave collision, gravity,
+    // friction and the player's held keys to the engine.
+    bool const owned = owns(clientStep, shape) || owns(hostStep, shape);
+    if (owned) {
+        auto& local=*travel.mLocalMovementVelocity;
+        struct Restore {
+            ::Vec3& value;
+            float x,z;
+            ~Restore() { value.x=x; value.z=z; }
+        } restore{local,local.x,local.z};
+        local.x=local.z=0.f;
+        origin(context, ground, snow, equipment, input, shape, rotation, flags, fall, travel, motion, region);
+    } else {
+        origin(context, ground, snow, equipment, input, shape, rotation, flags, fall, travel, motion, region);
+    }
     if(cover::anchored(shape,motion))*motion.mPosDelta=Vec3{};
     if (watched && physical(shape)) ++sample->lowAfter;
 }
@@ -246,6 +280,8 @@ void apply(Player& p, bool held, Pose& pose) {
 
 void reset() noexcept {
 #ifndef PARCOOL_CRAWL_TEST
+    clientStep.clear();
+    hostStep.clear();
     skydive.store(false);
     integratedPlayer.clear();
     clientTravel.clear();
@@ -255,6 +291,13 @@ void reset() noexcept {
 }
 #ifndef PARCOOL_CRAWL_TEST
 void setSkydive(bool active) noexcept { skydive.store(active); }
+void ownStep(Player& p, bool server, bool active) noexcept {
+    auto& step=server ? hostStep : clientStep;
+    try {
+        step.watch(p, active && p.isAlive() && !p.isFlying() && !p.isGliding() && !p.isInWater() &&
+                      !p.isSpectator() && !p.getVehicle());
+    } catch (...) { step.clear(); }
+}
 bool start() noexcept {
     try {
         if (!installed) installed = TravelHook::hook() >= 0;
@@ -262,6 +305,8 @@ bool start() noexcept {
     } catch (...) { return false; }
 }
 bool stop() noexcept {
+    clientStep.clear();
+    hostStep.clear();
     skydive.store(false);
     integratedPlayer.clear();
     clientTravel.clear();

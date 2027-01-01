@@ -28,6 +28,7 @@
 #include "Obstacle.h"
 #include "PoseRender.h"
 #include "Slide.h"
+#include "mc/entity/components/MobHurtTimeComponent.h"
 #include "Interop.h"
 #include "Learning.h"
 #include "Motion.h"
@@ -65,6 +66,7 @@
 #include <cstdint>
 #include <mutex>
 #include <random>
+#include <utility>
 
 namespace parcool {
 namespace {
@@ -110,6 +112,8 @@ struct Host {
     float bonus{};
     bool ready{};
     Launch movement{};
+    bool wholeStep{};
+    std::optional<Slide::Step> nextSlide;
     float chargeDelta{},launchY{};
     bool clearFall{};
     bool alongWall{};
@@ -255,6 +259,9 @@ void local(LocalPlayer& p) {
             host.control=false;
             hook::reset();
             crawl::setSkydive(false);
+            host.nextSlide.reset();
+            host.wholeStep=false;
+            crawl::ownStep(p,false,false);
         }
         return;
     }
@@ -623,6 +630,13 @@ void local(LocalPlayer& p) {
             host.alongWall=false;
             host.chargeDelta=0;
         }
+        // Java replaces the complete movement step for these actions, so walking
+        // acceleration from a held direction must not be added on top.
+        bool const wholeStep=!host.hookMotion && !impulse.active && !landing.active &&
+                             (slide.doing || (dodgeState.doing && p.isOnGround()));
+        crawl::ownStep(p,false,wholeStep);
+        host.wholeStep=wholeStep;
+        host.nextSlide=wholeStep ? slide.nextStep() : std::nullopt;
         grounded=input.enabled && input.onGround && !takeoff && !impulse.active;
         if(impulse.active)impulse.apply(p);
         if(impulse.active || landing.active || slide.doing || dodgeState.doing){
@@ -701,6 +715,21 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         // will use on its next tick. Match only axes owned by the action.
         auto step=host.movement;
         host.movement={};
+        bool wholeStep=std::exchange(host.wholeStep,false);
+        // The host can take a second travel step just before the client
+        // publishes its next sample. Bridge that one step only, using the
+        // latched slide curve. Never extend the last tick or repeat a jump.
+        if(!wholeStep && host.nextSlide) {
+            auto const v=*host.nextSlide;
+            host.nextSlide.reset();
+            if(control && slide.doing && !step.active && !step.horizontal && isOnGround() &&
+               !isInWater() && !isFlying() && !isGliding() && !isSleeping() &&
+               mBuiltInMobComponents->mMobHurtTimeComponent->mValue==0) {
+                step={false,true,float(v.x),0.f,float(v.z)};
+                wholeStep=true;
+            }
+        }
+        crawl::ownStep(*this,true,control && wholeStep);
         bool const wallStep=host.alongWall;
         host.alongWall=false;
         if(control && host.clearFall)setFallDistance(0.f);

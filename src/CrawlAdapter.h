@@ -4,6 +4,7 @@
 
 class LocalPlayer;
 class ServerPlayer;
+class Player;
 
 namespace parcool::crawl {
 
@@ -21,6 +22,9 @@ bool doing() noexcept;
 // Both sides last reported an actual low collision box while crawling.
 bool confirmed() noexcept;
 bool requestSlide() noexcept;
+// Another action supplies this side's whole horizontal step. Drop walking
+// acceleration on that side only, until its next tick says otherwise.
+void ownStep(Player& player, bool server, bool active) noexcept;
 bool pending() noexcept;
 
 // Use the previous doing() for Fast Run, then step after Super Sprint.

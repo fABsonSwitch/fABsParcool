@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <numbers>
+#include <optional>
 
 namespace parcool {
 
@@ -21,6 +22,12 @@ public:
     double z         = 0;
 
     constexpr void reset() noexcept { *this = Slide{}; }
+
+    struct Step { double x,z; };
+    [[nodiscard]] std::optional<Step> nextStep() const noexcept {
+        if(!doing || doingTick+1>=duration) return {};
+        return sample(doingTick+1);
+    }
 
     // EntityUtil.getHorizontalMaximumSpeed uses a fixed 0.6 friction and
     // float arithmetic before Slide scales the result as a double.
@@ -78,12 +85,16 @@ public:
         }
         // The active samples are 0..19. The 0.7 endpoint at 20 is never
         // applied because the continuation test runs first.
-        double const scale = 1.0 + (static_cast<double>(doingTick) / duration) * (0.7 - 1.0);
-        x                  = initialX * scale;
-        z                  = initialZ * scale;
+        auto const v=sample(doingTick);
+        x=v.x;
+        z=v.z;
     }
 
 private:
+    Step sample(int tick) const noexcept {
+        double const scale = 1.0 + (static_cast<double>(tick) / duration) * (0.7 - 1.0);
+        return {initialX * scale,initialZ * scale};
+    }
     StartDelay delay;
     double     initialX = 0;
     double     initialZ = 0;
