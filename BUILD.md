@@ -8,6 +8,18 @@ The client in `src/` exports `ll_mod_load`. The package check reads the `PARCOOL
 
 The version in `xmake.lua` and `lip.toml` must match. The loader writes the resolved client manifest into `bin/fABsParcool/`. ModMenuBE is optional. The launcher preserves `mods/fABsParcool/config/parcool.json`. Keep the filename in sync with the client and packaging tests if settings storage changes.
 
+## Zipline checks
+
+Run `python -B tests/grapple/zipline.py "$env:PARCOOL_JAR"` with JDK 21 or later on PATH. Build and run the comparison from the project root with MSVC.
+
+```powershell
+cl /nologo /std:c++20 /W4 /WX /O2 /EHsc tests/ZiplineShapeTests.cpp /Fobuild/motion/ZiplineShapeTests.obj /Febuild/motion/ZiplineShapeTests.exe
+if ($LASTEXITCODE) { throw "Zipline comparison failed to compile" }
+& ./build/motion/ZiplineShapeTests.exe
+```
+
+The 4,096 samples exercise the four shape factories in ParCool 4.0.2.0 against simulated Minecraft vectors, maths and full blocks. Powered acceleration, fluid drag and slope reversal have separate native tests. These checks do not cover placement or riding in a live world.
+
 ## Grappling hook checks
 
 With JDK 21 or later and MSVC on PATH, run these from the project root. The first test calls the supplied ParCool 4.0.2.0 JAR for reference values using a small vector implementation. The second checks targeting and flight against simulated block contacts. Neither test requires launching a world.

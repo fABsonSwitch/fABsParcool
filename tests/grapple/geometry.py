@@ -39,6 +39,13 @@ SOURCES = {
     }""",
     "world.phys.AABB": """class AABB {
         public double minX,minY,minZ,maxX,maxY,maxZ;
+        public AABB(double x,double y,double z,double a,double b,double c) {
+            this(new Vec3(Math.min(x,a),Math.min(y,b),Math.min(z,c)),
+                 new Vec3(Math.max(x,a),Math.max(y,b),Math.max(z,c)));
+        }
+        public boolean contains(Vec3 v) {
+            return v.x>=minX && v.x<maxX && v.y>=minY && v.y<maxY && v.z>=minZ && v.z<maxZ;
+        }
         public AABB(Vec3 a,Vec3 b) {
             minX=a.x;minY=a.y;minZ=a.z;maxX=b.x;maxY=b.y;maxZ=b.z;
         }
