@@ -3,6 +3,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 from zipfile import ZipFile
+import zipline_assets
 
 SOURCE = "82363025dff28359d740c19457b37ce80fd142a1ebc75df96cd85e2dc12c05ef"
 BP = "behavior_packs/ParCool/"
@@ -24,6 +25,7 @@ SOUNDS = RP+"sounds/sound_definitions.json"
 
 
 def names():
+    yield from zipline_assets.names()
     yield from (ATTACHMENT, GEOMETRY, GRIP, SOUNDS)
     yield BP+"manifest.json"
     yield RP+"manifest.json"
@@ -124,6 +126,9 @@ def hook_audio(z):
             sounds.append(sound)
         events["parcool."+event] = {"category": "player", "sounds": sounds}
     events["parcool.grapple.swing"] = {"category": "player", "sounds": ["sounds/elytra/elytra_loop"]}
+    events["parcool.action.ride_zipline"] = {"category":"player","sounds":["sounds/parcool/zipline.loop"]}
+    events["parcool.zipline.set"] = {"category":"block","sounds":["sounds/leashknot/place"+str(i) for i in (1,2,3)]}
+    events["parcool.zipline.remove"] = {"category":"block","sounds":["sounds/mob/sheep/shear"]}
     return encode({"format_version": "1.14.0", "sound_definitions": events})
 
 
@@ -138,6 +143,7 @@ def generate(jar, version):
         for texture in ROPE_TEXTURES:
             out[RP+"textures/parcool/"+texture+".png"] = z.read("assets/parcool/textures/"+texture+".png")
         lang = json.loads(z.read("assets/parcool/lang/en_us.json"))
+        out.update(zipline_assets.generate(z, encode, atlas, text, lang))
         for item in TEXTURES:
             key = f"parcool:{item}"
             token = f"item.{key}.name"
@@ -194,4 +200,4 @@ def validate(files, version):
         raise ValueError("Equipment files differ from the verified conversion")
 
 
-EQUIPMENT_SHA = "2a7141984eda85e10391ca2270da78288533cbc96142e52b10828c354cc1a6fb"
+EQUIPMENT_SHA = "83d52bed8ba285c2ac77ab4e9d6b17726af2a1cb4cbdb0c3345fd4a794c07f90"
