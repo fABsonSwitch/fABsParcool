@@ -8,6 +8,12 @@ The client in `src/` exports `ll_mod_load`. The package check reads the `PARCOOL
 
 The version in `xmake.lua` and `lip.toml` must match. The loader writes the resolved client manifest into `bin/fABsParcool/`. ModMenuBE is optional. The launcher preserves `mods/fABsParcool/config/parcool.json`. Keep the filename in sync with the client and packaging tests if settings storage changes.
 
+## Skill tree checks
+
+Use `python -B tests/verify_skills.py "$env:PARCOOL_JAR" <client.zip>` with the JDK on PATH to compare each packaged icon, parent, order and XP cost with the original archive. Compile and run `tests/SkillTreeTests.cpp` and `tests/LearningTests.cpp` separately with C++20. These check layout, selection and host-side transactions.
+
+In a local world, open the skill tree with End or ModMenuBE. Select a skill to inspect it before spending levels. Drag to pan and use the wheel or the zoom buttons to resize the tree. Check that a locked node shows its prerequisite, that Unlock charges once and that the level-up cue plays. Leave and rejoin to check persistence. Turning off skill learning should make actions available without erasing saved progress.
+
 ## Zipline checks
 
 Run `python -B tests/grapple/zipline.py "$env:PARCOOL_JAR"` with JDK 21 or later on PATH. Build and run the comparison from the project root with MSVC.

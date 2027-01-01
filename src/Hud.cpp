@@ -3,6 +3,12 @@
 #include "HudLayout.h"
 #include "Interop.h"
 #include "Learning.h"
+#include "SkillTree.h"
+#include "mc/deps/minecraft_renderer/renderer/TexturePtr.h"
+#include "mc/deps/minecraft_renderer/renderer/BedrockTextureData.h"
+#include "mc/deps/core/file/PathView.h"
+#include "mc/deps/core/resource/ResourceLocation.h"
+#include "mc/deps/core/string/HashedString.h"
 #include "Settings.h"
 #include "StaminaBar.h"
 #include "ll/api/event/EventBus.h"
@@ -10,6 +16,10 @@
 #include "ll/api/event/render/UIRenderEvent.h"
 #include "ll/api/memory/Hook.h"
 #include "mc/client/game/IClientInstance.h"
+#include "mc/client/player/LocalPlayer.h"
+#include "mc/deps/audio/SoundPlayerInterface.h"
+#include "mc/deps/audio/ServerSoundHandle.h"
+#include "mc/world/level/Level.h"
 #include "mc/client/gui/CaretMeasureData.h"
 #include "mc/client/gui/GuiData.h"
 #include "mc/client/gui/TextMeasureData.h"
@@ -33,6 +43,7 @@ Clock::time_point last;
 bool display{};
 std::atomic<AbstractScene*> dialog{};
 std::atomic_bool ready{},requested{},popping{},foreground{};
+std::atomic_bool unlockCue{};
 ll::event::ListenerPtr before,after,mouse;
 bool hookedBehind{},hookedExit{};
 
@@ -56,33 +67,52 @@ struct Canvas {
     void drawBar(StaminaBar const& bar,Rect r,float t) {
         bar.draw(r.x,r.y,t,[this](int x,int y,int w,Color rgba){fill({x,y,w,1},rgba);});
     }
+    void icon(Skill id,Rect dest,Rect clip,bool dim){
+        int l=std::max(dest.x,clip.x), t=std::max(dest.y,clip.y);
+        int r=std::min(dest.x+dest.w,clip.x+clip.w), b=std::min(dest.y+dest.h,clip.y+clip.h);
+        if(l>=r || t>=b)return;
+        auto key=learning::info(id)->key;
+        auto path=std::string("textures/parcool/skills/")+key;
+        auto tex=ui.getTexture(::ResourceLocation{::Core::PathView(path)},false);
+        auto* data=tex.mClientTexture.get();
+        if(!data || data->mIsMissingTexture==::IsMissingTexture::Yes){
+            if(l==dest.x && t==dest.y && r-l==dest.w && b-t==dest.h)
+                label(dest,std::to_string(int(id)+1));
+            return;
+        }
+        ui.drawImage(*data->mClientTexture,{float(l),float(t)},{float(r-l),float(b-t)},
+            {float(l-dest.x)/dest.w,float(t-dest.y)/dest.h},{float(r-l)/dest.w,float(b-t)/dest.h},false);
+        static const ::HashedString material("ui_textured_and_glcolor");
+        float f=dim?.54f:1.f;
+        ui.flushImages(::mce::Color(f,f,f,1.f),1.f,material);
+    }
 };
 struct Panel {
     Position pos;
     int width{},height{};
     float pixel{1},dx{},dy{};
     bool moving{},drag{},close{};
-    enum Action {none,first,second,third,fourth,back,next,move,save,restore,cancel} pressed{};
-    int page{},count{};
-    std::array<learning::Skill,learning::skills.size()> list{};
-    void populate(){
-        auto p=learning::progress();
-        count=0;
-        for(auto const& item:learning::skills)if(p.available(item.id))list[count++]=item.id;
-    }
+    TreeView tree;
+    enum Action {none,minus,plus,fit,unlock,move,save,restore,cancel} pressed{};
     Rect bar() const {return {pos.left(width),pos.top(height),81,9};}
+    Rect frame() const {
+        int w=std::clamp(width-8,252,992), h=std::clamp(height-8,144,408);
+        return {(width-w)/2,(height-h)/2,w,h};
+    }
     Rect button(Action a) const {
-        int cx=width/2, cy=height/2;
+        int cx=width/2;
         int edge=bar().y<height/2 ? height-26 : 6;
+        auto f=frame();
+        int x=f.x+f.w-112, y=f.y+f.h-23;
         switch (a) {
-            case first:case second:case third:case fourth:
-                return {cx-120,cy-36+int(a-first)*20,240,18};
-            case back:return {cx-120,cy-66,26,18};
-            case next:return {cx+94,cy-66,26,18};
-            case move:return {cx-120,cy+49,118,18};
+            case minus:return {f.x+6,y,19,18};
+            case plus:return {f.x+28,y,19,18};
+            case fit:return {f.x+50,y,34,18};
+            case unlock:return {x,y-22,106,18};
+            case move:return {x,y,64,18};
             case save:return {cx-103,edge,66,19};
             case restore:return {cx-33,edge,66,19};
-            case cancel:return moving ? Rect{cx+37,edge,66,19} : Rect{cx+2,cy+49,118,18};
+            case cancel:return moving ? Rect{cx+37,edge,66,19} : Rect{x+67,y,39,18};
             default:return {};
         }
     }
@@ -92,8 +122,7 @@ struct Panel {
             if(button(save).hit(x,y))return save;
             if(button(restore).hit(x,y))return restore;
         }else{
-            if(button(move).hit(x,y))return move;
-            for(auto a:{first,second,third,fourth,back,next})if(button(a).hit(x,y))return a;
+            for(auto a:{move,minus,plus,fit,unlock})if(button(a).hit(x,y))return a;
         }
         return none;
     }
@@ -105,17 +134,20 @@ struct Panel {
         if(a==save||a==cancel)close=true;
         if(a==restore)pos={};
         if(a==move)moving=true;
-        if(a==back && page>0)--page;
-        if(a==next && (page+1)*4<count)++page;
-        if(a>=first && a<=fourth && settings::current().skillTree){
-            int i=page*4+a-first;
-            if(i<count)learning::request(list[i]);
+        if(a==minus)tree.zoom(-8);
+        if(a==plus)tree.zoom(8);
+        if(a==fit)tree.fit();
+        if(a==unlock){
+            auto cfg=settings::current();
+            auto id=tree.purchase(learning::progress(),cfg.enabled && cfg.skillTree);
+            if(id!=Skill::None && learning::request(id))unlockCue=true;
         }
     }
     void click(float x,float y,bool down){
         if(close || !width)return;
         if(down){
             pressed=over(x,y);
+            if(!moving && pressed==none)tree.down(x,y);
             if(moving && pressed==none){
                 auto b=bar();
                 dx=b.hit(x,y)?x-b.x:40.f;
@@ -125,7 +157,8 @@ struct Panel {
             }
         }else{
             moveTo(x,y);
-            if(pressed!=none && pressed==over(x,y))apply(pressed);
+            if(!moving && tree.held)tree.up(x,y);
+            else if(pressed!=none && pressed==over(x,y))apply(pressed);
             pressed=none;
             drag=false;
         }
@@ -152,27 +185,68 @@ struct Panel {
             paint(save,"Save");paint(restore,"Reset");paint(cancel,"Cancel");
             return;
         }
-        int cx=width/2,cy=height/2;
+        auto f=frame();
+        tree.resize({f.x+6,f.y+20,f.w-124,f.h-48});
+        tree.pan(x,y);
+        auto v=tree.view;
+        int sx=f.x+f.w-112;
         c.fill({0,0,width,height},0x53000000);
-        c.fill({cx-126,cy-72,252,144},0xff0f1216);
-        c.fill({cx-125,cy-71,250,142},0xff22282d);
-        c.label({cx-90,cy-69,180,14},count>4?"ParCool   "+std::to_string(page+1)+" / "+std::to_string((count+3)/4):"ParCool",0xffb3fb85);
-        if(count>4){paint(back,"<",page>0);paint(next,">",(page+1)*4<count);}
+        c.fill(f,0xff131419);
+        c.fill({f.x+1,f.y+1,f.w-2,f.h-2},0xff34343e);
+        c.fill({sx-2,f.y+3,110,f.h-52},0xff51525f);
         auto p=learning::progress();
-        bool learn=settings::current().skillTree;
-        c.label({cx-90,cy-55,180,16},!learn?"Skill learning off":!p.ready?"Waiting for local world":
-            p.pending?"Learning...":"Available levels   "+std::to_string(p.level));
-        for(int i=0;i<4 && page*4+i<count;i++){
-            auto skill=list[page*4+i];
-            auto const& data=*learning::info(skill);
-            auto parent=learning::info(data.parent);
-            std::string text=data.name;
-            if(!learn)text+="   /   Available";
-            else if(p.learned(skill))text+="   /   Learned";
-            else if(parent && !p.learned(parent->id))text+="   /   Requires "+std::string(parent->name);
-            else text="Learn "+text+"   /   "+std::to_string(data.cost)+(data.cost>1?" levels":" level");
-            paint(Action(first+i),text,learn && p.canLearn(skill));
+        auto cfg=settings::current();
+        bool learn=cfg.enabled && cfg.skillTree;
+        c.label({v.x,f.y+2,v.w,16},"ParCool");
+        c.label({sx,f.y+3,106,15},!learn?"Learning off":!p.ready?"Waiting for world":
+            p.pending?"Learning...":"Levels   "+std::to_string(p.level),0xffc2ff95);
+        auto line=[&](int x1,int y1,int x2,int y2,Color color){
+            int l=std::max(v.x,std::min(x1,x2)), t=std::max(v.y,std::min(y1,y2));
+            int r=std::min(v.x+v.w,std::max(x1,x2)+2), b=std::min(v.y+v.h,std::max(y1,y2)+2);
+            if(r>l && b>t)c.fill({l,t,r-l,b-t},color);
+        };
+        for(auto id:graph.order){
+            auto parent=learning::info(id)->parent;
+            if(parent==Skill::None || !p.available(id))continue;
+            auto a=tree.icon(parent), b=tree.icon(id);
+            int l=a.x+a.w/2, r=b.x+b.w/2, mid=(a.y+a.h+b.y)/2;
+            auto color=!learn || p.learned(parent)?0xffdbd8c7u:0xff101016u;
+            line(l,a.y+a.h/2,l,mid,color);
+            line(l,mid,r,mid,color);
+            line(r,mid,r,b.y+b.h/2,color);
         }
+        auto hover=tree.at(x,y);
+        for(auto id:graph.order){
+            if(!p.available(id))continue;
+            auto r=tree.icon(id);
+            bool unlocked=!learn || p.learned(id);
+            auto bg=tree.selected==id?0xffffd645u:hover==id?0xffa6bacbu:unlocked?0xff5f9554u:0xff565765u;
+            line(r.x,r.y,r.x+r.w-2,r.y+r.h-2,bg);
+            c.icon(id,{r.x+1,r.y+1,r.w-2,r.h-2},v,learn && !unlocked && !p.canLearn(id));
+        }
+        int mid=f.y+18+(f.h-69)/2;
+        if(auto data=learning::info(tree.selected)){
+            int size=std::clamp(f.h-113,20,48);
+            int top=mid-(size+36)/2;
+            Rect tile{sx+53-size/2,top,size,size};
+            c.icon(data->id,tile,tile,false);
+            top+=size;
+            c.label({sx,top,106,12},data->name);
+            c.label({sx,top+12,106,12},!learn?"Available":p.learned(data->id)?"Learned":
+                "Cost   "+std::to_string(data->cost)+(data->cost==1?" level":" levels"),0xffe2f5bf);
+            auto parent=learning::info(data->parent);
+            if(learn && p.ready && !p.learned(data->id)){
+                if(parent && !p.learned(parent->id))c.label({sx,top+24,106,12},"First   "+std::string(parent->name),0xffffcc82);
+                else if(p.level<data->cost)c.label({sx,top+24,106,12},"Need "+std::to_string(data->cost-p.level)+" more",0xffffcc82);
+            }
+        }else{
+            c.label({sx,mid-14,106,14},"Select a skill");
+            c.label({sx,mid,106,14},"Drag to explore",0xffd5d7e3);
+        }
+        paint(minus,"-",tree.side>16);paint(plus,"+",tree.side<64);paint(fit,"Fit");
+        if(auto h=learning::info(hover);h && v.w>=182)
+            c.label({v.x+81,button(fit).y,v.w-81,18},h->name);
+        paint(unlock,"Unlock",tree.purchase(p,learn)!=Skill::None);
         paint(move,"Move HUD");paint(cancel,"Done");
     }
 } panel;
@@ -190,9 +264,16 @@ LL_TYPE_INSTANCE_HOOK(Exit,ll::memory::HookPriority::Normal,UIScene,&UIScene::$o
     origin(pop,transition,std::move(next));
 }
 void pointer(ll::event::MouseInputEvent& e) {
-    if(!visible() || !foreground || e.isCancelled() || e.actionButtonId()!=1)return;
+    if(!visible() || !foreground || e.isCancelled())return;
+    auto button=e.actionButtonId();
+    if(button!=1 && button!=4)return;
     e.cancel();
     std::lock_guard lock(guard);
+    if(button==4){
+        if(!panel.moving && !panel.tree.held && e.buttonData())
+            panel.tree.zoom(static_cast<std::int8_t>(e.buttonData())>0?8:-8);
+        return;
+    }
     panel.click(e.x()*panel.pixel,e.y()*panel.pixel,e.buttonData()!=0);
 }
 void render(ll::event::BeforeUIRenderEvent& e){
@@ -252,6 +333,7 @@ void open(){if(ready && !visible())requested=true;}
 void reset(){
     std::lock_guard lock(guard);
     requested=display=false;
+    unlockCue=false;
     meter={};
     if(visible())panel.close=true;
 }
@@ -271,6 +353,13 @@ bool key(int code,bool down){
 void tick(IClientInstance& client,bool input,int stamina,int maximum,bool exhausted,bool infinite,bool playable,float status){
     if(!ready)return;
     auto cfg=settings::current();
+    // Java plays the local level-up cue when the unlock request is sent.
+    if(unlockCue.exchange(false) && cfg.actionSounds){
+        if(auto player=client.getLocalPlayer()){
+            auto audio=player->getLevel().getSoundPlayer();
+            audio->play("random.levelup",player->getPosition(),1.f,1.f,std::nullopt);
+        }
+    }
     {
         std::lock_guard lock(guard);
         display=playable && cfg.enabled && cfg.useStamina;
@@ -287,7 +376,6 @@ void tick(IClientInstance& client,bool input,int stamina,int maximum,bool exhaus
     {
         std::lock_guard lock(guard);
         panel={};
-        panel.populate();
         panel.pos={cfg.hudX,cfg.hudY};
         panel.moving=moving;
         popping=false;

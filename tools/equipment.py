@@ -27,9 +27,15 @@ GRIP = RP+"animations/parcool.grappling_hook.animation.json"
 ROLLS = RP+"animations/parcool.epic.rolls.animation.json"
 ROLL_DIGEST = "0c41db51881da7833072c6531793ab8149ab99ca54a0cc236990331199c2b66d"
 SOUNDS = RP+"sounds/sound_definitions.json"
+SKILL_KEYS = """breakfall castaway charge_jump climb_up crawl dive dodge fast_run fast_swim hang_down
+hang_on hide_in_block horizontal_wall_run long_jump pole_climb skydive slide slide_down trick_jump
+vault wall_jump wall_run""".split()
+SKILL_ICONS = {k: RP+"textures/parcool/skills/"+k+".png" for k in SKILL_KEYS}
+SKILL_DIGEST = "3a3fcad232e03f7f80e550a64c134bceaddb7f0af2d194438bd504bec7dda554"
 
 
 def names():
+    yield from SKILL_ICONS.values()
     yield from traceur.names()
     yield from zipline_assets.names()
     yield from (ATTACHMENT, GEOMETRY, GRIP, SOUNDS, ROLLS)
@@ -148,6 +154,8 @@ def generate(jar, version):
     out[ROLLS] = rolls.read_bytes()
     atlas, text = {}, []
     with ZipFile(jar) as z:
+        for key, path in SKILL_ICONS.items():
+            out[path] = z.read("assets/parcool/textures/parcool_actions/"+key+".png")
         out.update(traceur.generate(z, encode))
         out.update(held_hook(z))
         out[SOUNDS] = hook_audio(z)
@@ -197,6 +205,8 @@ def generate(jar, version):
 
 
 def validate(files, version):
+    if sha256(b"".join(files[path] for path in SKILL_ICONS.values())).hexdigest() != SKILL_DIGEST:
+        raise ValueError("Unexpected ParCool skill icon")
     for folder in PACK:
         if files[folder+"manifest.json"] != manifest(folder, version):
             raise ValueError("Incorrect ParCool pack identity or version")
@@ -208,7 +218,7 @@ def validate(files, version):
         raise ValueError("Unexpected Epic ParCool combat rolls")
     digest = sha256()
     for name in sorted(names()):
-        if name != ROLLS and not name.endswith("/manifest.json"):
+        if name != ROLLS and name not in SKILL_ICONS.values() and not name.endswith("/manifest.json"):
             digest.update(name.encode()+b"\0"+files[name]+b"\0")
     if digest.hexdigest() != EQUIPMENT_SHA:
         raise ValueError("Equipment files differ from the verified conversion")
