@@ -93,7 +93,7 @@ struct Ledge {
                 if(allowed && exit.select(cast,dir,hand,body,feet,k.allowCrawl,clear)){
                     age=0;
                     started=true;
-                    motion.consume(in,cast?20:50);
+                    motion.consume(in,cast?costs::castaway.start:costs::climb_up.start);
                     if(cast){
                         out.launch=true;
                         out.velocity=exit.velocity(0,feet,delta);
@@ -108,7 +108,7 @@ struct Ledge {
                 started=true;
             }
             // Java checks the last grip before refreshing the current one.
-            if(hanging)motion.consume(in,3);
+            if(hanging)motion.consume(in,costs::hang_on.working);
             if(contact){
                 auto const move=gripMove(*contact,k);
                 out.hasTarget=true;

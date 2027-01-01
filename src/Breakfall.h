@@ -29,7 +29,7 @@ public:
         float distance = 0;
     };
 
-    static constexpr int startCost = 50;
+    static constexpr int startCost = costs::breakfall.start;
     static constexpr int duration  = 10;
 
     constexpr void reset() noexcept { *this = Breakfall{}; }

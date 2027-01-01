@@ -47,7 +47,7 @@ struct PoleClimb {
         doing = active;
         direction = doing ? f.direction : Wall::Direction{};
         target = doing ? position(f) : Vector{};
-        if (doing) motion.consume(in, 1);
+        if (doing) motion.consume(in, costs::pole_climb.working);
         return doing;
     }
 

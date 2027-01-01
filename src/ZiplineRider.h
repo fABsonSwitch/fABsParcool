@@ -1,8 +1,21 @@
 #pragma once
 #include "ZiplineConnections.h"
+#include "Motion.h"
 
 namespace parcool::zipline {
 struct Rider {
+    static constexpr bool allowed(Input const& input, Motion const& state) noexcept {
+        // RideZipline accepts standing and crouching while airborne, even in fluid.
+        return input.enabled && !input.spectator && !input.flying && !input.fallFlying
+            && !input.onGround && !input.swimPose && !state.exhausted;
+    }
+    // Charge one local working tick only after collision-aware movement succeeds.
+    bool commitMove(bool moved,Input const& input,Motion& state) {
+        if(!endpoints)return false;
+        if(!moved){stop(true);return false;}
+        state.consume(input,costs::ride_zipline.working);
+        return true;
+    }
     struct Dust { Point position,velocity; };
     struct Frame {
         Point feet{},velocity{},look{};

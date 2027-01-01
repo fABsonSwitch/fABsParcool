@@ -58,7 +58,7 @@ public:
         z = f.velocity[2] + effect.pullZ;
         y = effect.vertical(f.velocity[1]);
         doing = true;
-        motion.consume(input, 3);
+        motion.consume(input, costs::horizontal_wall_run.working);
     }
 
 private:

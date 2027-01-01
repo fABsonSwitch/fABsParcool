@@ -50,6 +50,26 @@ def verify(jar, client, javap):
     if prices != java_costs:
         raise ValueError(f"Skill price mismatch {prices.items() ^ java_costs.items()}")
     print(f"PASS {len(expected)} original icons, skill order, parent links and costs ({sum(prices.values())} levels)")
+    defaults = (root / "src/ActionCosts.h").read_text("utf-8")
+    costs = {key: (int(a), int(b), int(c)) for key, a, b, c in
+             re.findall(r"Cost (\w+)\{(\d+),(\d+),(\d+)\}", defaults)}
+    java_stamina = {}
+    for section in bytecode.split("// String ")[1:]:
+        if "ActionGroup$Builder.add:" not in section:
+            continue
+        key = section.split()[0]
+        body = section.split("ActionGroup$Builder.add:")[0]
+        before, prop, _ = body.partition("StaminaConsumption.get:(III)")
+        if prop:
+            values = re.findall(r"(?:iconst_|bipush\s+|sipush\s+)(\d+)", before)
+            java_stamina[key] = tuple(map(int, values[-3:]))
+        elif "ActionOption.cost:" in body:
+            raise ValueError("Unknown cost for "+key)
+        else:
+            java_stamina[key] = (0, 0, 0)
+    if costs != java_stamina or len(costs) != 25:
+        raise ValueError(f"Stamina mismatch {costs.items() ^ java_stamina.items()}")
+    print(f"PASS {len(costs)} stamina triples (start, working, finish)")
 
 
 if __name__ == "__main__":

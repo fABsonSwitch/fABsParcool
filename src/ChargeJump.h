@@ -8,7 +8,7 @@ namespace parcool {
 class ChargeJump {
 public:
     static constexpr int duration   = 10;
-    static constexpr int finishCost = 50;
+    static constexpr int finishCost = costs::charge_jump.finish;
 
     bool doing           = false;
     bool started         = false;

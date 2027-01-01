@@ -11,7 +11,7 @@ namespace parcool {
 // This is a one-shot Action. It has no ContinuableAction restart delay.
 class LongJump {
 public:
-    static constexpr int startCost = 50;
+    static constexpr int startCost = costs::long_jump.start;
 
     bool   started      = false;
     int    cooldownTick = 0;

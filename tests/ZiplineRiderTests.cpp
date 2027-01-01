@@ -24,6 +24,43 @@ int main() {
     f.velocity={.25,.3,.4};
     assert(!r.tick(graph,f));
     f.held=true;
+    for(bool powered:{false,true})for(bool wet:{false,true})for(bool crouch:{false,true})
+    for(bool free:{false,true})for(bool creative:{false,true})for(int left:{1,2,3,50}){
+        auto frame=f;
+        frame.fluid=wet;
+        line.powered=powered;
+        Rider q;
+        parcool::Motion meter;
+        parcool::Input input;
+        input.standing=!crouch;
+        input.slowed=crouch;
+        input.inFluid=wet;
+        input.infinite=creative;
+        input.useStamina=!free;
+        meter.consume({},meter.stamina-left);
+        meter.beginTick(input);
+        int before=meter.stamina;
+        assert(q.allowed(input,meter));
+        assert(q.tick(graph,frame));
+        assert(q.commitMove(true,input,meter));
+        assert(meter.stamina==std::max(0,before-(free||creative?0:2)));
+        assert(meter.exhausted==(!free && !creative && left<=2));
+        meter.beginTick(input);
+        assert(q.allowed(input,meter)==!meter.exhausted);
+        before=meter.stamina;
+        if(meter.exhausted)q.stop();
+        else assert(q.tick(graph,frame));
+        assert(!q.commitMove(false,input,meter) && !q.endpoints);
+        assert(!q.commitMove(true,input,meter) && meter.stamina==before);
+    }
+    line.powered=false;
+    for(auto flag:{&parcool::Input::onGround,&parcool::Input::swimPose,&parcool::Input::spectator,
+                   &parcool::Input::flying,&parcool::Input::fallFlying}){
+        parcool::Input blocked;
+        blocked.*flag=true;
+        assert(!Rider::allowed(blocked,{}));
+    }
+    std::puts("PASS 128 zipline cost, exhaustion and cancellation cases plus five blocked states");
     auto first=r.tick(graph,f);
     assert(first && std::abs((*first)[0]-8.745)<1.e-5 && std::abs((*first)[1]-f.feet[1])<1.e-5);
     assert(std::abs(r.motion.speed-.245)<1.e-6);

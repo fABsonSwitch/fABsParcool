@@ -10,7 +10,7 @@ namespace parcool {
 class SlideDown {
 public:
     static constexpr int learningCost = 3;
-    static constexpr int workingCost  = 1;
+    static constexpr int workingCost  = costs::slide_down.working;
     static constexpr double deceleration = .1;
 
     bool doing{}, started{}, finished{};

@@ -36,7 +36,7 @@ public:
     enum class Animation { Back, Right, Left, Front };
     static constexpr int duration = 12;
     static constexpr int protectedTicks = 7;
-    static constexpr int startCost = 50;
+    static constexpr int startCost = costs::dodge.start;
 
     bool      doing      = false;
     bool      started    = false;

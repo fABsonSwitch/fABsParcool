@@ -1,4 +1,5 @@
 #pragma once
+#include "ActionCosts.h"
 
 namespace parcool {
 
@@ -99,7 +100,7 @@ public:
 
         // Both actions cost 0 on start/finish and 2 on each working tick,
         // including the first. Exhaustion blocks the next eligibility check.
-        if (running || swimming) consume(input, workingCost);
+        if (running || swimming) consume(input, running ? costs::fast_run.working : costs::fast_swim.working);
     }
 
     constexpr void step(Input const& input) noexcept {
@@ -108,7 +109,6 @@ public:
     }
 
 private:
-    static constexpr int workingCost   = 2;
     int                  recoveryDelay = 0;
     StartDelay           runDelay;
     StartDelay           swimDelay;

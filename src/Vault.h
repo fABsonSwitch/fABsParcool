@@ -57,7 +57,7 @@ public:
         x = y = z = 0;
         if (!doing) return;
         if (started) {
-            motion.consume(input, 50);
+            motion.consume(input, costs::vault.start);
             start = frame.position;
         }
         // Vault's point supplier eases only the vertical component.

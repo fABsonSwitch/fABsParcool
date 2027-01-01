@@ -165,7 +165,7 @@ public:
             sinceRun = 0;
             ran      = true;
         }
-        if (ran || jumped) motion.consume(input, 50);
+        if (ran || jumped) motion.consume(input, ran ? costs::wall_run.start : costs::wall_jump.start);
     }
 
 private:

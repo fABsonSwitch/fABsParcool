@@ -375,7 +375,7 @@ void local(LocalPlayer& p) {
         auto const& shape=p.getAABB();
         std::optional<zipline::Point> cablePoint;
         auto cables=zipline::snapshot();
-        if(cfg.zipline && input.enabled && !inCover && !input.flying && !input.fallFlying &&
+        if(cfg.zipline && zipline::Rider::allowed(input,motion) && !inCover && !p.isCrawling() &&
            !wasOnLedge && !dive.doing && !vault.doing && !crawl::doing() && !dodgeState.doing &&
            !rope.active && !rope.velocity && cables && !cables->graph.lines.empty()) {
             zipline::Rider::Frame f;
@@ -539,7 +539,7 @@ void local(LocalPlayer& p) {
         crawl::local(p,input,motion,downCrawl,sprint.doing,!inCover && !onLedge && canCrawl &&
                      !dodgeState.doing && !horizontal.doing && !dive.doing,grip.low);
         if(cablePoint){
-            if(ledge::move(p,*cablePoint,true)){
+            if(rider.commitMove(ledge::move(p,*cablePoint,true),input,motion)){
                 host.ledgePoint=cablePoint;
                 host.zipline=true;
                 host.powered=rider.powered;
@@ -550,7 +550,7 @@ void local(LocalPlayer& p) {
                 jumps.cableAxis=rider.axis;
                 jumps.rideAngle=rider.angle;
                 host.clearFall=true;
-            }else rider.stop(true);
+            }
         }else if(grip.hasTarget){
             if(ledge::move(p,grip.target))host.ledgePoint=grip.target;
             else{ledgeState.reset();barState.reset();poleState.reset();holdingLedge=onLedge=false;}
