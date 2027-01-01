@@ -5,6 +5,7 @@
 #endif
 #include "../include/ParcoolApi.h"
 #include "../include/EpicFightParcool.h"
+#include "../include/EpicFightApi.h"
 #include "../src/Interop.h"
 
 #include <Windows.h>
@@ -59,9 +60,21 @@ __declspec(dllexport) uint32_t EpicFight_ParcoolV1(uint64_t actor,int32_t dim,Ep
 }
 #endif
 __declspec(dllexport) int EpicFight_EmoteV1(uint64_t actor) { return mode == 3 && actor == 707; }
+#if defined(PARCOOL_TREE_ONLY)
+__declspec(dllexport) EpicFightApi const* EpicFight_GetApi(uint32_t minimum) {
+    static EpicFightApi api{};
+    if(minimum!=1 || mode==21)return nullptr;
+    api.version=mode==22?0:1;
+    api.structSize=mode==23?8:sizeof(api);
+    api.treeRequested=[](){return mode==2?1:mode>=21?2:0;};
+    if(mode==24)api.treeRequested=nullptr;
+    return &api;
+}
+#else
 __declspec(dllexport) uint32_t EpicFight_CameraV1(uint32_t slot, uint64_t actor) {
     return mode == 2 && !slot && !actor ? 2 : 1;
 }
+#endif
 __declspec(dllexport) Prefix const* playback_acquire_api(uint32_t version) {
     static Prefix table{};
     if (version != 1 || mode == 100) return nullptr;
@@ -139,6 +152,12 @@ void fixtureTests(ParcoolApiV1 const& api) {
     setMode(3);
     CHECK(!epicMenuOpen());
     CHECK(blocked(707) && !blocked(303));
+    if(GetProcAddress(epic,"EpicFight_GetApi")) {
+        for(uint32_t invalid=21;invalid<=25;++invalid) {
+            setMode(invalid);
+            CHECK(!epicMenuOpen() && !blocked(707));
+        }
+    }
     CHECK(FreeLibrary(epic));
     CHECK(!GetModuleHandleW(L"fABsEpicFight.dll") && !blocked(707));
     CHECK(!epicMenuOpen());

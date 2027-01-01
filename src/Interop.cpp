@@ -3,6 +3,7 @@
 #define PARCOOL_API_EXPORTS
 #include "../include/ParcoolApi.h"
 #include "../include/EpicFightParcool.h"
+#include "../include/EpicFightApi.h"
 
 #include <Windows.h>
 #include <array>
@@ -188,7 +189,12 @@ bool replaying() noexcept {
 // A shoulder camera alone must never hide the stamina or targeting HUD.
 static bool hasMenu(Module const& epic) noexcept {
     auto camera = epic.find<uint32_t (*)(uint32_t, uint64_t)>("EpicFight_CameraV1");
-    return camera && (camera(0, 0) & 2u);
+    if (camera) return (camera(0, 0) & 2u) != 0;
+    // 1.0.2 only exposes the skill tree through the progression API.
+    auto get = epic.find<EpicFightGetApiFn>("EpicFight_GetApi");
+    auto api = get ? get(1) : nullptr;
+    return api && api->version >= 1 && api->structSize >= sizeof(EpicFightApi) &&
+           api->treeRequested && api->treeRequested() == 1;
 }
 
 bool epicMenuOpen() noexcept {
