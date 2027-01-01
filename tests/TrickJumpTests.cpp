@@ -84,6 +84,15 @@ void testPriority() {
 void testPermission() {
     Motion      motion;
     SuperSprint sprint;
+    {
+        TrickJump denied;
+        denied.onJump();
+        CHECK(denied.step({}, motion, sprint, true, true, true, 1, true, false, true) == Type::None);
+        CHECK(!denied.jumped && !denied.strideMirror);
+        CHECK(denied.step({}, motion, sprint, true, true, true, 1) == Type::None);
+        denied.onJump();
+        CHECK(denied.step({}, motion, sprint, true, true, true, 1) == Type::Back);
+    }
     for (auto flag :
          {&Input::standing, &Input::enabled, &Input::inFluid, &Input::flying, &Input::fallFlying, &Input::spectator}) {
         Input input;

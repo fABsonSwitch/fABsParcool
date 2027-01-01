@@ -2,6 +2,7 @@
 
 #define PARCOOL_API_EXPORTS
 #include "../include/ParcoolApi.h"
+#include "../include/EpicFightParcool.h"
 
 #include <Windows.h>
 #include <array>
@@ -152,6 +153,23 @@ bool epicCombat() noexcept {
     Module epic(L"fABsEpicFight.dll");
     auto combat = epic.find<int (*)()>("EpicFight_InCombatV1");
     return combat && combat() == 1;
+}
+
+CombatFrame combatFrame(uint64_t actor, int32_t dimension) noexcept {
+    static_assert(sizeof(EpicFightParcoolStateV1) == 88);
+    Module epic(L"fABsEpicFight.dll");
+    auto mode = epic.find<int (*)()>("EpicFight_InCombatV1");
+    if (!actor || !mode || mode() != 1) return {};
+    // Older builds report only battle mode. Keep existing action behaviour
+    // when either simulation is absent or the actor has just changed worlds.
+    CombatFrame const fallback{true, false, false};
+    auto read = epic.find<EpicFightParcoolFnV1>("EpicFight_ParcoolV1");
+    EpicFightParcoolStateV1 frame{};
+    frame.structSize = sizeof(frame);
+    if (!read || read(actor, dimension, &frame) != 1 || frame.apiVersion != 1 ||
+        frame.structSize != sizeof(frame) || frame.actor != actor || frame.dimension != dimension ||
+        frame.combat != 1 || frame.movementLocked > 1 || frame.inaction > 1) return fallback;
+    return {true, frame.movementLocked != 0, frame.inaction != 0};
 }
 
 bool replaying() noexcept {

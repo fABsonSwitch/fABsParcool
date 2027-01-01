@@ -32,6 +32,10 @@ On return 1, use the updated live buffer once in place of the normal body pose. 
 
 ## Existing optional probes
 
+Epic Fight builds that export `EpicFight_ParcoolV1` can report movement suppression and host inaction separately. In combat a movement lock consumes a Trick Jump request without starting it. Inaction prevents the start of Climb Up. It leaves an accepted climb and a Castaway request alone. Neither check spends Epic Fight stamina.
+
+The query uses the current actor and dimension once per eligible local tick, before acquiring the simulation mutex. The provider checks the world generation, mode and age of both observations. If a sample is unavailable or the installed DLL has no query, ParCool keeps the existing combat ownership rules. Combat Dodge still belongs to Epic Fight. The query cannot authorize spending or cancel an attack.
+
 * Epic Fight's optional `EpicFight_InCombatV1` reports combat mode. Combat alone does not veto speed. When available, `EpicFight_CameraV1(0,0)` mask 2 identifies modal controls and `EpicFight_EmoteV1(actor)` identifies an active gesture. Both withhold speed. Camera pivot ownership alone leaves movement available. The probes neither spend Epic Fight stamina nor reserve its skills.
 * Playback ABI v1 is read through `playback_acquire_api` and `getState`. Active replay, replay pause, export, preview and catch-up suppress live movement. Recording or pausing recording alone leaves movement available. Missing or unsupported interfaces give no signal. This read-only probe does not record an action channel.
 * No Punchy, Moves or Physics Pro body, camera or held-item ownership is inferred from their presence.

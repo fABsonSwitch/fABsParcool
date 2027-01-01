@@ -263,7 +263,8 @@ void local(LocalPlayer& p) {
     bool playable=localWorld && cfg.enabled && p.isAlive() && !p.isSpectator();
     bool focused=playable && c.isInGameInputEnabled() && c.getMouseGrabbed() && !hud::visible();
     bool allowed=focused && !interop::blocked(id);
-    bool battle=allowed && interop::epicCombat();
+    auto const combat=allowed?interop::combatFrame(id,int(p.getDimensionId())):interop::CombatFrame{};
+    bool battle=combat.battle;
     accept=allowed;
     if(!allowed)held=crawlHeld=dodgeHeld=hangHeld=0;
     if(allowed){
@@ -460,7 +461,7 @@ void local(LocalPlayer& p) {
         if(takeoff && canTrick && input.standing && !impulse.active)trick.onJump();
         bool clearAhead=trick.jumped && canTrick && sprint.doing && obstacle::trickClear(p);
         jumps.trick=trick.step(input,motion,sprint,forwardDown,backwardDown,clearAhead,
-                               clearAhead?variant():0,canTrick);
+                               clearAhead?variant():0,canTrick,false,combat.movementLocked);
         jumps.strideMirror=trick.strideMirror;
         bool const canCrawl=cfg.crawl && has(Skill::Crawl);
         bool const grabAllowed=input.enabled && !inCover && !dive.doing && !impulse.active && !onRope &&
@@ -469,7 +470,7 @@ void local(LocalPlayer& p) {
         Ledge::Keys grab{downGrab,jump,backwardDown,wall.jumped,
             cfg.hangOn && has(Skill::HangOn) && grabAllowed && !barState.doing && !barState.moving && !poleState.doing,
             cfg.climbUp && has(Skill::ClimbUp),cfg.castaway && has(Skill::Castaway),canCrawl,battle,
-            forward,left,p.getRotation().y,velocity};
+            forward,left,p.getRotation().y,velocity,combat.inaction};
         Ledge::Result grip;
         try{grip=ledge::update(p,ledgeState,input,motion,grab);}
         catch(...){ledgeState.reset();}

@@ -4,6 +4,7 @@
 #define PARCOOL_VETO_EXPORTS
 #endif
 #include "../include/ParcoolApi.h"
+#include "../include/EpicFightParcool.h"
 #include "../src/Interop.h"
 
 #include <Windows.h>
@@ -41,7 +42,22 @@ struct Prefix {
 extern "C" {
 __declspec(dllexport) void testMode(uint32_t value) { mode = value; }
 uint32_t fABsParcool_VetoV1(uint64_t actor) { return actor == 707 ? 1 : 0; }
-__declspec(dllexport) int EpicFight_InCombatV1() { return mode == 1; }
+__declspec(dllexport) int EpicFight_InCombatV1() { return mode == 1 || (mode >= 10 && mode <= 20); }
+#ifndef PARCOOL_LEGACY_DLL
+__declspec(dllexport) uint32_t EpicFight_ParcoolV1(uint64_t actor,int32_t dim,EpicFightParcoolStateV1* out) {
+    if(!out || out->structSize != sizeof(*out) || actor != 707 || dim != -1 || mode == 1)return 0;
+    out->actor=mode==12?404:actor;
+    out->dimension=mode==13?0:dim;
+    out->apiVersion=mode==14?2:1;
+    out->combat=mode==15?0:1;
+    out->inaction=mode==10?0:1;
+    out->movementLocked=mode==11?0:1;
+    if(mode==16)out->structSize=8;
+    if(mode==17)out->movementLocked=2;
+    if(mode==18)out->inaction=2;
+    return mode==19?2:1;
+}
+#endif
 __declspec(dllexport) int EpicFight_EmoteV1(uint64_t actor) { return mode == 3 && actor == 707; }
 __declspec(dllexport) uint32_t EpicFight_CameraV1(uint32_t slot, uint64_t actor) {
     return mode == 2 && !slot && !actor ? 2 : 1;
@@ -96,7 +112,27 @@ void fixtureTests(ParcoolApiV1 const& api) {
     auto setMode = std::bit_cast<void (*)(uint32_t)>(GetProcAddress(epic, "testMode"));
     setMode(1);
     CHECK(epicCombat() && !blocked(707));
+    auto fallback=[](CombatFrame f){return f.battle && !f.inaction && !f.movementLocked;};
+    CHECK(fallback(combatFrame(707,-1)));
+    setMode(10);
+    auto lock=combatFrame(707,-1);
+    CHECK(!combatFrame(0,-1).battle);
+    CHECK(fallback(combatFrame(707,0)) && fallback(combatFrame(303,-1)));
+    if(GetProcAddress(epic,"EpicFight_ParcoolV1")){
+        CHECK(lock.battle && lock.movementLocked && !lock.inaction);
+        setMode(11);
+        auto inactive=combatFrame(707,-1);
+        CHECK(inactive.battle && !inactive.movementLocked && inactive.inaction);
+        for(uint32_t invalid=12;invalid<=19;++invalid){
+            setMode(invalid);
+            CHECK(fallback(combatFrame(707,-1)));
+        }
+        setMode(20);
+        auto both=combatFrame(707,-1);
+        CHECK(both.battle && both.movementLocked && both.inaction);
+    }else CHECK(fallback(lock));
     setMode(2);
+    CHECK(!combatFrame(707,-1).battle);
     CHECK(!epicCombat() && blocked(707));
     setMode(3);
     CHECK(blocked(707) && !blocked(303));

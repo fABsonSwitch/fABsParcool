@@ -39,6 +39,22 @@ struct Test {
 };
 }
 int main(){
+    for(bool epic:{false,true}){
+        Test f;
+        f.start();
+        f.k.epic=epic;
+        f.k.inaction=true;
+        f.k.jump=true;
+        auto before=f.motion.stamina;
+        auto grip=f.tick();
+        CHECK(grip.hasTarget==!epic);
+        CHECK(f.state.climbing()==!epic);
+        CHECK(f.motion.stamina==before-(epic?0:50));
+        if(epic){
+            f.k.inaction=false;
+            CHECK(!f.tick().launch && !f.state.climbing());
+        }
+    }
     Test t;
     t.start();
     CHECK(t.motion.stamina==1997);
@@ -48,6 +64,8 @@ int main(){
     CHECK(!t.state.hanging && t.state.started && t.state.climbing());
     CHECK(t.state.exit.type==LedgeExit::Type::Climb && t.state.age==0);
     CHECK(t.motion.stamina==1944 && r.hasTarget && r.target==Vec{});
+    t.k.epic=true;
+    t.k.inaction=true; // TryToStart only. Do not cancel an accepted climb.
     for(int i=1;i<=10;++i){
         r=t.tick();
         CHECK(r.hasTarget && !r.launch && !r.low);

@@ -12,6 +12,10 @@ void reset() noexcept;
 // Live speed gates. Call outside game-state locks. Ordinary combat alone is allowed.
 [[nodiscard]] bool blocked(std::uint64_t actor) noexcept;
 [[nodiscard]] bool epicCombat() noexcept;
+struct CombatFrame {
+    bool battle{}, movementLocked{}, inaction{};
+};
+[[nodiscard]] CombatFrame combatFrame(std::uint64_t actor, std::int32_t dimension) noexcept;
 [[nodiscard]] bool replaying() noexcept;
 
 } // namespace parcool::interop

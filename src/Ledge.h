@@ -14,6 +14,7 @@ struct Ledge {
         bool held{}, jump{}, backward{}, leftWall{};
         bool allowHang{}, allowClimb{}, allowCast{}, allowCrawl{}, epic{};
         float forward{}, left{}, yaw{}, speed{};
+        bool inaction{};
     };
     struct Result {
         bool hasTarget{}, launch{}, low{};
@@ -88,7 +89,7 @@ struct Ledge {
                     hand.max[1]+=contact->yCollisionDistance;
                 }
                 bool const allowed=cast?(castReady && k.allowCast && in.standing && !in.onGround):
-                                        (climbReady && k.allowClimb);
+                                        (climbReady && k.allowClimb && !(k.epic && k.inaction));
                 if(allowed && exit.select(cast,dir,hand,body,feet,k.allowCrawl,clear)){
                     age=0;
                     started=true;

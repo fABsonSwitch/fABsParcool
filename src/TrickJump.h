@@ -40,7 +40,8 @@ public:
         bool               clearAhead,
         int                random8,
         bool               allowTrick = true,
-        bool               diving     = false
+        bool               diving     = false,
+        bool               movementLocked = false
     ) noexcept {
         choice = Type::None;
         countPress(forwardTicks, forwardDown);
@@ -60,6 +61,9 @@ public:
         // The JAR consumes the event on entry to canStart, before any
         // directional test. A blocked sprint cannot use the forward fallback.
         jumped = false;
+        // Epic ParCool cancels TryToStart after canStart has consumed the
+        // jump. Never replay it or flip the stride side on recovery.
+        if (movementLocked) return choice;
         if (recent(backwardTicks)) {
             choice = Type::Back;
         } else if (sprint.doing) {
