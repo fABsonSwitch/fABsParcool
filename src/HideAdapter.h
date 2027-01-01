@@ -9,6 +9,8 @@ namespace render { struct Jumps; }
 namespace cover {
 bool start();
 bool stop();
+bool startView();
+bool stopView();
 bool startScan();
 bool stopScan();
 bool startCandidate();

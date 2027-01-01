@@ -8,6 +8,63 @@ using namespace parcool::cover;
 static int checks;
 #define CHECK(...) do { if(!(__VA_ARGS__)){std::printf("failure line %d\n",__LINE__);std::exit(1);}++checks;}while(false)
 int main(){
+    {
+        Area area{{612,146,-3518},{612,147,-3518},{612.567,146,-3516.369},
+                  {612.5,146,-3517.5},true,180};
+        ExitWatch watch;
+        watch.arm(Exit::Entry);
+        CHECK(!watch.stale(area.start,area,true));
+        CHECK(watch.stale({612.567,146,-3517.500},area,true));
+        watch.arm(Exit::Entry);
+        CHECK(!watch.stale({612.78,146,-3517.5},area,true));
+        CHECK(!watch.stale({612.5,146,-3516.369},area,true));
+        auto shift=[&](Point eye,Point dir){return cameraShift(area.low,area.high,eye,dir);};
+        CHECK(shift(area.start,{0,0,-1})==0.);
+        CHECK(shift(area.center,{0,0,0})==0.);
+        CHECK(shift(area.center,{NAN,0,1})==0.);
+        Point const eye{612.5,147.62,-3517.5},end{612.5,147.62,-3516.88};
+        auto clear=[&](Point to,Cell wall){
+            auto mask=coverNeighbors(area.low,area.high,[&](Cell c){return c==area.low||c==area.high||c==wall;});
+            return clearPivot(area.low,area.high,eye,to,mask);
+        };
+        CHECK(clear(end,{612,145,-3518}));
+        CHECK(!clear(end,{612,147,-3517}));
+        CHECK(!clear({613.1,147.62,-3516.9},{613,147,-3517}));
+        CHECK(clear({612.5,148.12,-3517.5},{612,147,-3517}));
+        CHECK(!clear({612.5,147.62,-3514.},{612,147,-3517}));
+        CHECK(!clear({612.5,147.62,NAN},{}));
+        for(int i=0;i<360;++i){
+            auto a=i*3.14159265/180;
+            Point dir{std::cos(a),0.,std::sin(a)};
+            double d=shift({612.5,147.62,-3517.5},dir);
+            CHECK(d>=.619 && d<.878);
+            CHECK(std::abs(std::max(std::abs(dir.x),std::abs(dir.z))*d-.62)<1.e-6);
+        }
+    }
+    for(bool tall:{false,true}){
+        Area area{{612,146,-3518},{612,147,-3518},{612.5,146,-3516.4},
+                  tall?Point{612.5,146,-3517.5}:Point{614,146,-3516.5},tall,180};
+        auto pos=area.start;
+        for(Point target:{area.position(0),area.position(1),area.center,area.center,
+                          destination(area,Exit::Roof),area.start}){
+            auto shift=boxShift({pos.x-.3,pos.y,pos.z-.3},{pos.x+.3,pos.y+1.8,pos.z+.3},target);
+            pos={pos.x+shift.x,pos.y+shift.y,pos.z+shift.z};
+            CHECK(pos.x==target.x && pos.y==target.y && pos.z==target.z);
+        }
+        for(unsigned tick=0;tick<=5;++tick){
+            ExitWatch watch;
+            watch.arm(Exit::Entry);
+            for(unsigned i=0;i<tick;++i)CHECK(!watch.stale(area.start,area,true));
+            CHECK(watch.stale(area.center,area,true)==(tick<4));
+            CHECK(!watch.stale(area.center,area,true));
+            watch.arm(Exit::Roof);
+            CHECK(!watch.stale({area.center.x+.1,area.center.y,area.center.z},area,true));
+            CHECK(!watch.stale(area.center,area,false));
+            CHECK(!watch.stale(area.center,area,true));
+            watch.arm({});
+            CHECK(!watch.stale(area.center,area,true));
+        }
+    }
     // Range is floored after applying the NeoForge event's multiplier.
     CHECK(detectionRange(16,false,false,0,false)==2.);
     CHECK(detectionRange(32,false,false,0,false)==3.2);

@@ -15,6 +15,7 @@
 #include "mc/deps/vanilla_components/AABBShapeComponent.h"
 #include "mc/entity/components/RenderPositionComponent.h"
 #include "mc/entity/systems/MoveTowardsClosestSpaceSystemImpl.h"
+#include "mc/entity/systems/VanillaOffsetSystem.h"
 #include "mc/entity/components/MobHurtTimeComponent.h"
 #include "mc/server/ServerPlayer.h"
 #include "mc/world/actor/ActorSoundIdentifier.h"
@@ -38,8 +39,25 @@ Area area{};
 Block const *a{},*b{};
 int previousView=-1;
 std::optional<Exit> returnHost;
+ExitWatch watch;
 std::atomic<Player*> protectedActor{};
 std::atomic_bool occupied{};
+struct Pivot { Actor const* owner{}; Cell low{},high{}; std::uint64_t solids{}; };
+std::atomic<Pivot> pivot{};
+LL_STATIC_HOOK(CoverView,ll::memory::HookPriority::Normal,&VanillaOffsetSystem::getCameraPosition,
+    ::Vec3, ::Actor const& actor,float alpha) {
+    auto eye=origin(actor,alpha);
+    if(!occupied.load(std::memory_order_relaxed) || !(alpha>=0.f && alpha<=1.f))return eye;
+    auto const view=pivot.load();
+    if(view.owner!=&actor)return eye;
+    auto const dir=actor.getViewVector(alpha);
+    double const gap=cameraShift(view.low,view.high,{eye.x,eye.y,eye.z},{dir.x,dir.y,dir.z});
+    if(gap>0.){
+        auto const end=eye-dir*float(gap);
+        if(clearPivot(view.low,view.high,{eye.x,eye.y,eye.z},{end.x,end.y,end.z},view.solids))return end;
+    }
+    return eye;
+}
 thread_local TargetGoal const* scanning{};
 struct ScanScope {
     TargetGoal const* outer=scanning;
@@ -200,6 +218,11 @@ void place(Player& p,Point dest,Phase step=Phase::Returning){
     auto& state=*p.mBuiltInComponents->mStateVectorComponent;
     auto const offset=state.mPos->y-old.y;
     p._setPos({float(dest.x),float(dest.y)+offset,float(dest.z)});
+    auto& box=*p.mBuiltInComponents->mAABBShapeComponent->mAABB;
+    auto const shift=boxShift({box.min.x,box.min.y,box.min.z},{box.max.x,box.max.y,box.max.z},dest);
+    Vec3 const delta{float(shift.x),float(shift.y),float(shift.z)};
+    box.min+=delta;
+    box.max+=delta;
     *state.mPosDelta=Vec3{};
     // Preserve the three eased entry samples. Once stationary or returning,
     // do not interpolate from the collision-resolved position outside cover.
@@ -243,6 +266,8 @@ void restore(){
 }
 bool start(){return CoverPush::hook()>=0;}
 bool stop(){return CoverPush::unhook();}
+bool startView(){return CoverView::hook()>=0;}
+bool stopView(){return CoverView::unhook();}
 bool startScan(){return Scan::hook()>=0;}
 bool stopScan(){return Scan::unhook();}
 bool startCandidate(){return Candidate::hook()>=0;}
@@ -255,7 +280,9 @@ void reset(){
     hostAnchor.clear();
     restore();
     action={};
+    watch={};
     occupied=false;
+    pivot.store({});
     returnHost.reset();
     protectedActor=nullptr;
 }
@@ -269,13 +296,25 @@ void local(LocalPlayer& p,bool allowed,bool land,bool sneak,bool held,render::Ju
         changed=block(w,area.low)!=a || block(w,area.high)!=b || !nearby(p);
     }
     bool const damaged=p.mBuiltInMobComponents->mMobHurtTimeComponent->mValue>0;
+    if(!was && watch.remaining){
+        auto& region=p.getDimensionBlockSource();
+        if(watch.stale(feet(p),area,!damaged && block(region,area.low)==a && block(region,area.high)==b))
+            leave(p,watch.preferred);
+    }
     if(action.tick(allowed && !returnHost,land,sneak,held,damaged,changed,[&]{return select(p,land);})){
         auto& options=p.mClient.getOptions();
         if(!was){
+            watch={};
             previousView=options.getPlayerViewPerspective();
             effects(p);
         }
         if(options.getPlayerViewPerspective()!=1)options.setPlayerViewPerspective(1);
+        auto& region=p.getDimensionBlockSource();
+        auto const mask=coverNeighbors(area.low,area.high,[&](Cell c){
+            auto tile=block(region,c);
+            return !tile || !tile->isAir();
+        });
+        pivot.store({&p,area.low,area.high,mask});
         auto const target=area.position(action.age);
         place(p,target,phase(action.age));
         localAnchor.bind(p,target);
@@ -286,9 +325,11 @@ void local(LocalPlayer& p,bool allowed,bool land,bool sneak,bool held,render::Ju
     }else if(was){
         localAnchor.clear();
         occupied=false;
+        pivot.store({});
         effects(p);
         restore();
         returnHost=leave(p,Exit::Entry);
+        watch.arm(returnHost);
     }
 }
 void host(ServerPlayer& p){
@@ -299,7 +340,11 @@ void host(ServerPlayer& p){
         hostAnchor.bind(p,target);
     }else{
         if(hostAnchor.address.load())hostAnchor.clear();
-        if(returnHost)leave(p,*returnHost);
+        if(returnHost){
+            auto const confirmed=leave(p,*returnHost);
+            if(confirmed)watch.preferred=*confirmed;
+            else watch={};
+        }
         protectedActor=nullptr;
         returnHost.reset();
     }

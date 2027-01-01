@@ -1,7 +1,10 @@
 #pragma once
 #include "Motion.h"
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
+#include <numeric>
 #include <optional>
 #include <string_view>
 
@@ -49,14 +52,108 @@ struct Area {
 // Retain the client's choice for the integrated host, but never move to a
 // destination the host can no longer validate.
 enum class Exit { Entry, Roof };
+inline Point destination(Area const& area,Exit exit) noexcept {
+    if(exit==Exit::Entry)return area.start;
+    return {area.center.x,area.high.y+1.,area.center.z};
+}
+// Snapshot the one-block shell once per simulation tick. The render hook
+// has no world reads, even while a chunk is being unloaded.
+template<class Solid>
+std::uint64_t coverNeighbors(Cell lo,Cell hi,Solid&& solid){
+    if(hi.x<lo.x || hi.y<lo.y || hi.z<lo.z ||
+       (hi.x-lo.x)+(hi.y-lo.y)+(hi.z-lo.z)>1)return ~std::uint64_t{};
+    std::uint64_t mask{};
+    for(int z=-1;z<=hi.z-lo.z+1;++z)
+        for(int y=-1;y<=hi.y-lo.y+1;++y)
+            for(int x=-1;x<=hi.x-lo.x+1;++x){
+                Cell c{lo.x+x,lo.y+y,lo.z+z};
+                if(c!=lo && c!=hi && solid(c))
+                    mask|=std::uint64_t{1}<<((x+1)+4*(y+1)+16*(z+1));
+            }
+    return mask;
+}
+inline bool clearPivot(Cell lo,Cell hi,Point eye,Point end,std::uint64_t solids) noexcept {
+    // Sweep a small box along the camera shift. Test the segment against
+    // expanded blocks so a diagonal move can't slip past a touching corner.
+    constexpr double r=.10;
+    double const a[]{eye.x-lo.x+1,eye.y-lo.y+1,eye.z-lo.z+1};
+    double const b[]{end.x-lo.x+1,end.y-lo.y+1,end.z-lo.z+1};
+    int const limits[]{hi.x-lo.x+3,hi.y-lo.y+3,hi.z-lo.z+3};
+    for(int i=0;i<3;++i){
+        if(!(a[i]>r && b[i]>r && a[i]<limits[i]-r && b[i]<limits[i]-r))return false;
+    }
+    while(solids){
+        auto const bit=std::countr_zero(solids);
+        solids&=solids-1;
+        int const cell[]{bit&3,(bit>>2)&3,bit>>4};
+        double first=0.,last=1.;
+        for(int i=0;i<3;++i){
+            double lower=cell[i]-r,upper=cell[i]+1.+r;
+            double const delta=b[i]-a[i];
+            if(delta==0.){
+                if(a[i]<lower || a[i]>upper){ first=2.; break; }
+                continue;
+            }
+            if(delta<0)std::swap(lower,upper);
+            first=(std::max)(first,(lower-a[i])/delta);
+            last=(std::min)(last,(upper-a[i])/delta);
+            if(first>last)break;
+        }
+        if(first<=last)return false;
+    }
+    return true;
+}
+// Move an embedded third-person pivot up to the near face of just the
+// occupied blocks. Bedrock still checks the path beyond that face.
+inline double cameraShift(Cell lo,Cell hi,Point eye,Point forward) noexcept {
+    double gap=4.;
+    auto axis=[&](int l,int h,double pos,double dir){
+        if(!std::isfinite(pos)||!std::isfinite(dir)||pos<l-.12||pos>h+1.12)return false;
+        if(dir>.00001)gap=(std::min)(gap,(pos-l+.12)/dir);
+        if(dir<-.00001)gap=(std::min)(gap,(h+1.12-pos)/-dir);
+        return true;
+    };
+    return axis(lo.x,hi.x,eye.x,forward.x) && axis(lo.y,hi.y,eye.y,forward.y) &&
+           axis(lo.z,hi.z,eye.z,forward.z) && gap>0. && gap<2.5 ? gap : 0.;
+}
+// Actor::_setPos changes the position, but Bedrock's next movement pass
+// reconstructs it from the collision box. Translate without resizing it.
+inline Point boxShift(Point low,Point high,Point dest) noexcept {
+    return {dest.x-std::midpoint(low.x,high.x),dest.y-low.y,dest.z-std::midpoint(low.z,high.z)};
+}
+// One old host sample can arrive after the release tick. Only correct a
+// return to the occupied point, never hold the player at the exit.
+struct ExitWatch {
+    unsigned remaining{};
+    Exit preferred{};
+    void arm(std::optional<Exit> exit) noexcept {
+        remaining=exit ? 4u : 0u;
+        if(exit)preferred=*exit;
+    }
+    bool stale(Point pos,Area const& area,bool valid) noexcept {
+        if(!remaining)return false;
+        if(!valid){remaining=0;return false;}
+        --remaining;
+        // The integrated client can replay just the blocked axis. Require
+        // every other coordinate to still match the release or cover sample.
+        auto const exit=destination(area,preferred);
+        bool rewound=false;
+        auto axis=[&](double now,double center,double dest){
+            if(std::abs(now-dest)<.005)return true;
+            if(!(std::abs(now-center)<.005))return false;
+            rewound=rewound || std::abs(now-dest)>.125;
+            return true;
+        };
+        if(!axis(pos.x,area.center.x,exit.x) || !axis(pos.y,area.center.y,exit.y) ||
+           !axis(pos.z,area.center.z,exit.z) || !rewound)return false;
+        remaining=0;
+        return true;
+    }
+};
 inline void reserveMovement(Input& input) noexcept {
     input.enabled=false;
     input.fastMove=input.forward=input.sprinting=false;
     input.runBlocked=true;
-}
-inline Point destination(Area const& area,Exit exit) noexcept {
-    if(exit==Exit::Entry)return area.start;
-    return {area.center.x,area.high.y+1.,area.center.z};
 }
 template<class Free>
 std::optional<Exit> chooseExit(Area const& area,Exit preferred,Free&& free){
