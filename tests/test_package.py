@@ -3,6 +3,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
+import json
 import os
 import shutil
 import sys
@@ -81,6 +82,47 @@ class ClientPackage(unittest.TestCase):
                                  (ROOT / "bin" / client.NAME / name).read_bytes())
 
     @unittest.skipUnless(os.environ.get("PARCOOL_TEST_ZIP"), "provide the compiled client ZIP for release checks")
+    def test_traceur_equipment(self):
+        eq = client.equipment
+        with ZipFile(os.environ["PARCOOL_TEST_ZIP"]) as archive:
+            def unpack(path):
+                return json.loads(archive.read(client.NAME+"/"+path))
+            models = unpack(eq.traceur.MODEL)["minecraft:geometry"]
+            shapes = {model["description"]["identifier"]: model["bones"] for model in models}
+            self.assertEqual(len(shapes), 3)
+            self.assertEqual(shapes["geometry.parcool.traceur_held"][0]["binding"],
+                             "q.item_slot_to_bone_name(c.item_slot)")
+            for key, slot, tint, limb, uv, pattern in (
+                ("traceur_boots", "feet", "#e0bd70", "leg", [0, 16], ["l l", "n n"]),
+                ("traceur_gloves", "chest", "#ffdd93", "arm", [40, 16], [" n ", "nln", "nn "]),
+            ):
+                item = unpack(eq.BP+"items/"+key+".json")["minecraft:item"]["components"]
+                self.assertEqual(item["minecraft:wearable"]["slot"], "slot.armor."+slot)
+                self.assertEqual(item["minecraft:dyeable"]["default_color"], tint)
+                recipe = unpack(eq.BP+"recipes/"+key+".json")["minecraft:recipe_shaped"]
+                self.assertEqual(recipe["pattern"], pattern)
+                self.assertEqual(recipe["result"], {"item": "parcool:"+key, "count": 1})
+                self.assertEqual(recipe["key"], {"n": {"item": "minecraft:iron_nugget"},
+                                                  "l": {"item": "minecraft:leather"}})
+                desc = unpack(eq.RP+"attachables/parcool."+key+".json")["minecraft:attachable"]["description"]
+                for field in ("held", "default"):
+                    self.assertIn(client.NAME+"/"+eq.RP+desc["textures"][field]+".png", archive.namelist())
+                layer, sprite = desc["render_controllers"]
+                visible = layer["controller.render.armor"]
+                self.assertIn("!c.is_first_person", visible)
+                self.assertIn("ef_equipment", visible)
+                self.assertEqual("slot.armor.chest" in sprite[eq.traceur.HAND], limb == "arm")
+                self.assertEqual("slot.weapon.mainhand" in visible, limb == "arm")
+                bones = shapes[desc["geometry"]["default"]]
+                self.assertEqual(len(bones), 2)
+                for side, bone in zip(("right", "left"), bones):
+                    self.assertEqual(bone["binding"], "'"+side+limb+"'")
+                    cube, = bone["cubes"]
+                    self.assertEqual(cube["uv"], uv)
+                    self.assertEqual(cube["mirror"], side == "left")
+                    self.assertEqual(cube["inflate"], 0.1)
+
+    @unittest.skipUnless(os.environ.get("PARCOOL_TEST_ZIP"), "provide the compiled client ZIP for release checks")
     def test_reject_bad_equipment(self):
         eq = client.equipment
         with ZipFile(os.environ["PARCOOL_TEST_ZIP"]) as archive:
@@ -95,6 +137,9 @@ class ClientPackage(unittest.TestCase):
             (eq.ATTACHMENT, None, "ZIP layout"),
             (eq.GRIP, b"{}", "verified conversion"),
             (eq.SOUNDS, b"{}", "verified conversion"),
+            (eq.traceur.MODEL, b"{}", "verified conversion"),
+            (eq.RP+"textures/parcool/equipment/traceur_gloves.png", b"bad", "verified conversion"),
+            (eq.RP+"attachables/parcool.traceur_boots.json", None, "ZIP layout"),
             (eq.RP+"texts/en_US.lang", b"bad", "verified conversion"),
         ):
             with self.subTest(target=target):

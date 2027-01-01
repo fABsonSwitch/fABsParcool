@@ -49,6 +49,8 @@ public:
         else if (inputTick < 0x7fffffff) ++inputTick;
     }
 
+    static constexpr double reductionFor(bool boots) noexcept {return boots ? .4+.15 : .4;}
+
     [[nodiscard]] Landing
     land(bool permitted, float distance, float multiplier, int timingTicks = 0, double reduction = 0.4) const noexcept {
         Landing result{.multiplier = multiplier, .distance = distance};

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from zipfile import ZipFile
 import zipline_assets
+import traceur
 
 SOURCE = "82363025dff28359d740c19457b37ce80fd142a1ebc75df96cd85e2dc12c05ef"
 BP = "behavior_packs/ParCool/"
@@ -13,6 +14,7 @@ PACK = {
     RP: ("resources", "57463233-a265-48aa-9dfc-cd843634b335", "6943d229-544b-419b-b7b2-c5b43f0fc6b7"),
 }
 TEXTURES = {
+    "traceur_boots": "468e8062a1cb233963f7717c47ceef4171118d8de5e6d32181dfcf8a3c9440c3",
     "traceur_gloves": "4ad7594f7dac3d309301d78293e1124798759a1b893f0a8709f947b48460d80b",
     "hook": "30f2c729421586c0f8131be8f3d69f7b8d5071e20a6d0757bfcd29edf1ac8d7a",
     "grappling_hook": "2cb2a7b4cfaf4336cc9a8eef6a8b0101e1e34f84e317f455471ff5a121369948",
@@ -26,6 +28,7 @@ SOUNDS = RP+"sounds/sound_definitions.json"
 
 
 def names():
+    yield from traceur.names()
     yield from zipline_assets.names()
     yield from (ATTACHMENT, GEOMETRY, GRIP, SOUNDS)
     yield BP+"manifest.json"
@@ -139,6 +142,7 @@ def generate(jar, version):
     out = {folder+"manifest.json": manifest(folder, version) for folder in PACK}
     atlas, text = {}, []
     with ZipFile(jar) as z:
+        out.update(traceur.generate(z, encode))
         out.update(held_hook(z))
         out[SOUNDS] = hook_audio(z)
         for texture in ROPE_TEXTURES:
@@ -174,7 +178,7 @@ def generate(jar, version):
                         "minecraft:icon": {"textures": {"default": texture}},
                         "minecraft:max_stack_size": 64 if item == "hook" else 1,
                         "minecraft:allow_off_hand": True,
-                        **({"minecraft:wearable":{"slot":"slot.armor.chest"}} if item=="traceur_gloves" else {}),
+                        **traceur.components(item),
                     },
                 },
             })
@@ -202,4 +206,4 @@ def validate(files, version):
         raise ValueError("Equipment files differ from the verified conversion")
 
 
-EQUIPMENT_SHA = "de91bc36e5951f15420f5febfd5503c43824ad6208a14d17a7bde721614f5785"
+EQUIPMENT_SHA = "21c2ffbcd3b670f9f47211fdbe013eee4580071157e0eb6030318ff6a219057f"

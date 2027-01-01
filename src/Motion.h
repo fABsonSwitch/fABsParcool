@@ -41,8 +41,10 @@ class Motion {
 public:
     static constexpr int maxStamina = 2000;
     int staminaLimit = maxStamina;
-    constexpr void gloves(bool worn) {
-        staminaLimit=worn?maxStamina+maxStamina/5:maxStamina;
+    bool boots{};
+    constexpr void equipment(bool chestGloves,bool traceurBoots) noexcept {
+        boots=traceurBoots;
+        staminaLimit=maxStamina+(int(chestGloves)+int(boots))*(maxStamina/5);
         if(stamina>staminaLimit)stamina=staminaLimit;
     }
 
@@ -54,7 +56,9 @@ public:
     constexpr void reset() noexcept { *this = Motion{}; }
 
     // Absolute amount for one transient ADD_VALUE movement modifier.
-    [[nodiscard]] constexpr float speedBonus() const noexcept { return running ? 0.02f : swimming ? 0.04f : 0.0f; }
+    [[nodiscard]] constexpr float speedBonus() const noexcept {
+        return (running ? 0.02f : swimming ? 0.04f : 0.0f)*(boots?1.15f:1.f);
+    }
 
     // Apply only a nonzero action cost. An unpaid remainder causes
     // exhaustion after the action, matching ParCoolStamina.consume.

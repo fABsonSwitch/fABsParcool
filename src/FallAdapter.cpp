@@ -5,6 +5,8 @@
 #include "ll/api/memory/Hook.h"
 #include "mc/deps/shared_types/v1_26_20/block/MaterialType.h"
 #include "mc/legacy/ActorRuntimeID.h"
+#include "mc/deps/shared_types/legacy/actor/ArmorSlot.h"
+#include "mc/world/item/ItemStack.h"
 #include "mc/server/ServerPlayer.h"
 #include "mc/world/actor/ActorDamageSource.h"
 #include "mc/world/level/BlockSource.h"
@@ -58,7 +60,10 @@ float landingMultiplier(Player& player, float distance, float multiplier) noexce
         if (!session.permitted || session.hostAddress != address || session.owner != id
             || session.dimension != dimension || session.pending.mode != Breakfall::Mode::None)
             return multiplier;
-        auto const result = session.action.land(true, distance, multiplier, session.timingTicks);
+        auto const& feet=player.getArmor(SharedTypes::Legacy::ArmorSlot::Feet);
+        bool const boots=!feet.isNull() && feet.getTypeName()=="parcool:traceur_boots";
+        auto const result = session.action.land(true, distance, multiplier, session.timingTicks,
+                                                Breakfall::reductionFor(boots));
         if (result.mode == Breakfall::Mode::None) return multiplier;
         session.pending = result;
         // Bedrock still executes its own landing and damage pipeline.

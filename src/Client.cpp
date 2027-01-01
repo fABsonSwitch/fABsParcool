@@ -200,25 +200,28 @@ void keyboard(ll::event::KeyInputEvent& e) {
     else if(code && code==cfg.hangKey)hangHeld=code;
 }
 
-// Only the ephemeral modifier below belongs to this mod. The base attribute,
-// potions and modifiers from equipment must survive every start and stop.
-bool speed(Player& player,float bonus) {
+// Separate UUIDs keep the passive base multiplier independent of the active
+// movement bonus and leave potion and third-party modifiers intact.
+bool speed(Player& player,float bonus,bool boots=false) {
     static auto const key=::mce::UUID::fromString("ab7cd50a-4289-4639-8352-7af12a7aa67c");
+    static auto const bootKey=::mce::UUID::fromString("6826905b-06ad-44a2-be83-b4c37bf1851c");
     auto ref=player.getMutableAttribute(::SharedAttributes::MOVEMENT_SPEED());
     auto* attribute=ref.mInstance->mPtr;
     if(!attribute)return false;
-    auto const& modifiers=*attribute->mModifierList;
-    auto it=std::find_if(modifiers.begin(),modifiers.end(),[](auto const& m){return *m.mId==key;});
-    if(it!=modifiers.end()){
-        if(it->mAmount==bonus && bonus>0)return true;
-        attribute->removeModifier(key,*ref.mContext);
-    }
-    if(bonus<=0)return false;
-    auto modifier=std::make_shared<::AttributeModifier>(key,
-        bonus>0.03f?"parcool.modi.fast_swim":"parcool.modi.fast_run",bonus,
-        ::AttributeModifierOperation::OperationAddition,::AttributeOperands::OperandCurrent,false);
-    attribute->addModifier(modifier,*ref.mContext);
-    return true;
+    auto apply=[&](auto const& id,char const* name,float amount,::AttributeModifierOperation op) {
+        auto const& modifiers=*attribute->mModifierList;
+        auto it=std::find_if(modifiers.begin(),modifiers.end(),[&](auto const& m){return *m.mId==id;});
+        if(it!=modifiers.end()){
+            if(it->mAmount==amount && amount>0)return;
+            attribute->removeModifier(id,*ref.mContext);
+        }
+        if(amount>0)attribute->addModifier(std::make_shared<::AttributeModifier>(
+            id,name,amount,op,::AttributeOperands::OperandCurrent,false),*ref.mContext);
+    };
+    apply(key,bonus>0.03f?"parcool.modi.fast_swim":"parcool.modi.fast_run",bonus,
+          ::AttributeModifierOperation::OperationAddition);
+    apply(bootKey,"parcool.modi.traceur_boots",boots?.05f:0.f,::AttributeModifierOperation::OperationMultiplyBase);
+    return bonus>0 || boots;
 }
 
 void local(LocalPlayer& p) {
@@ -358,7 +361,8 @@ void local(LocalPlayer& p) {
         auto const& vector=*p.mBuiltInComponents->mStateVectorComponent;
         auto const& shape=p.getAABB();
         bool const worn=isGlove(p.getArmor(SharedTypes::Legacy::ArmorSlot::Torso));
-        motion.gloves(worn);
+        auto const& footwear=p.getArmor(SharedTypes::Legacy::ArmorSlot::Feet);
+        motion.equipment(worn,playable && !footwear.isNull() && footwear.getTypeName()=="parcool:traceur_boots");
         std::optional<zipline::Point> cablePoint;
         auto cables=zipline::snapshot();
         if(cfg.zipline && input.enabled && !inCover && !input.flying && !input.fallFlying &&
@@ -607,7 +611,8 @@ void local(LocalPlayer& p) {
         host.bonus=motion.speedBonus();
         state=motion;
     }
-    if(localWorld && (clientSpeed || state.speedBonus()>0))clientSpeed=speed(p,state.speedBonus());
+    if(localWorld && (clientSpeed || state.speedBonus()>0 || state.boots))
+        clientSpeed=speed(p,state.speedBonus(),state.boots);
     if(playable)interop::publish(id,state.running,state.swimming,float(state.stamina),float(state.staminaLimit),state.exhausted);
     else interop::reset();
     render::tick(p,state.running,state.swimming,playable,jumps);
@@ -622,11 +627,16 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
     if(!hasRuntimeID())return;
     Id id(getRuntimeID().rawID);
     float desired{};
+    bool boots{};
     float frictionDamage{};
     {
         std::lock_guard lock(simulation);
         if(!id || !mIsHostingPlayer || host.player!=id || host.dimension!=int(getDimensionId()))return;
         host.ready=active && isAlive();
+        if(host.ready && !isSpectator() && settings::current().enabled) {
+            auto const& footwear=getArmor(SharedTypes::Legacy::ArmorSlot::Feet);
+            boots=!footwear.isNull() && footwear.getTypeName()=="parcool:traceur_boots";
+        }
         bool control=host.control && host.ready && !isSpectator() && !getVehicle();
         if(control)desired=host.bonus;
         if(active)zipline::hostTick(*this,control);
@@ -705,7 +715,7 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         if(resolve()!=this)return;
     }
     if(active)learning::tick(*this);
-    if(hostSpeed || desired>0)hostSpeed=speed(*this,desired);
+    if(hostSpeed || desired>0 || boots)hostSpeed=speed(*this,desired,boots);
 }
 } // namespace
 

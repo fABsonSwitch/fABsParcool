@@ -62,6 +62,11 @@ void testJavaLandings() {
 void testTiming() {
     Breakfall action;
     action.sample(true, false);
+    auto const unshod=action.land(true,8,1,0,Breakfall::reductionFor(false));
+    auto const worn=action.land(true,8,1,0,Breakfall::reductionFor(true));
+    CHECK(!unshod.cancelled && std::abs(unshod.multiplier-.6f)<1.e-6f);
+    CHECK(worn.cancelled && std::abs(worn.multiplier-.45f)<1.e-6f);
+    CHECK(!action.land(true,8.25f,1,0,Breakfall::reductionFor(true)).cancelled);
     action.serverTick();
     CHECK(action.land(true, 6, 1, 1).perfect);
     action.sample(true, true);

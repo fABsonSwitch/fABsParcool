@@ -59,13 +59,25 @@ int main() {
     assert(!r.tick(graph,f));
     assert(Rider::volume({})==0 && Rider::volume({.5,0,0})==.2f && Rider::volume({0,2,0})==1.f);
     parcool::Motion m;
-    m.gloves(true);
+    m.equipment(true,false);
     assert(m.staminaLimit==2400 && m.stamina==2000);
     parcool::Input in;
     in.onGround=true;
     for(int i=0;i<45;++i)m.step(in);
     assert(m.stamina==2400);
-    m.gloves(false);
+    m.equipment(true,true);
+    assert(m.staminaLimit==2800 && m.stamina==2400);
+    for(int i=0;i<45;++i)m.step(in);
+    assert(m.stamina==2800);
+    m.equipment(false,true);
+    assert(m.staminaLimit==2400 && m.stamina==2400 && m.speedBonus()==0);
+    m.running=true;
+    assert(std::abs(m.speedBonus()-.023f)<1.e-7f);
+    m.running=false;
+    m.swimming=true;
+    assert(std::abs(m.speedBonus()-.046f)<1.e-7f);
+    m.equipment(false,false);
+    assert(m.speedBonus()==.04f && !m.boots);
     assert(m.staminaLimit==2000 && m.stamina==2000);
     std::puts("Zipline grab, projection, drag, powered motion, release, collision, cooldown, removal, bounds, audio and glove stamina passed.");
 }
