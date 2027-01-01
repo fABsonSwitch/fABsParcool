@@ -738,7 +738,7 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
 } // namespace
 
 class Mod {
-    bool tick{},server{},configured{},show{},poses{},falls{},dodges{},crawls{},ropeRenderer{};
+    bool tick{},server{},configured{},show{},poses{},falls{},dodges{},crawls{},coverPush{},ropeRenderer{};
     ll::event::ListenerPtr keys,exitLevel,clicks,damage;
 public:
     static Mod& instance(){static Mod mod;return mod;}
@@ -761,6 +761,7 @@ public:
                || !learning::registerSkill(Skill::PoleClimb) || !learning::registerSkill(Skill::SlideDown))
                 throw std::runtime_error("Cannot register movement skills");
             if(!(dodges=dodge::start()) || !(crawls=crawl::start()))throw std::runtime_error("Cannot attach movement hooks");
+            if(!(coverPush=cover::start()))throw std::runtime_error("Cannot attach cover movement hook");
             if(!(poses=render::start()) || !(falls=fall::start()))throw std::runtime_error("Cannot attach action hooks");
             if(!zipline::start())throw std::runtime_error("Cannot attach zipline interaction");
             if(!(ropeRenderer=hook::startRenderer()))throw std::runtime_error("Cannot attach grappling hook renderer");
@@ -816,11 +817,12 @@ public:
         if(ropeRenderer && hook::stopRenderer())ropeRenderer=false;
         if(falls && fall::stop())falls=false;
         if(dodges && dodge::stop())dodges=false;
+        if(coverPush && cover::stop())coverPush=false;
         if(crawls && crawl::stop())crawls=false;
         if(poses && render::stop())poses=false;
         if(show && hud::stop())show=false;
         if(configured && settings::stop())configured=false;
-        return !keys && !clicks && !damage && !exitLevel && !tick && !server && !show && !configured && !poses && !falls && !dodges && !crawls && !ropeRenderer;
+        return !keys && !clicks && !damage && !exitLevel && !tick && !server && !show && !configured && !poses && !falls && !dodges && !crawls && !coverPush && !ropeRenderer;
     }
 };
 } // namespace parcool

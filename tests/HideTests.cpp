@@ -7,6 +7,29 @@ using namespace parcool::cover;
 static int checks;
 #define CHECK(...) do { if(!(__VA_ARGS__)){std::printf("failure line %d\n",__LINE__);std::exit(1);}++checks;}while(false)
 int main(){
+    int clientShape{},clientMotion{},hostShape{},hostMotion{};
+    for(auto const centerPoint:{Point{612.5,146,-3517.5},Point{614,146,-3516.5}}){
+        Area sample{{},{},{612.5,146,-3516.4},centerPoint,true,0};
+        for(int age=0;age<35;++age){
+            auto pos=sample.position(age);
+            CHECK(phase(age)==(age<3?Phase::Entering:Phase::Settled));
+            Binding current{&clientShape,&clientMotion,pos};
+            Point rounded{float(pos.x),float(pos.y),float(pos.z)};
+            CHECK(current.matches(&clientShape,&clientMotion,rounded));
+            CHECK(!current.matches(&hostShape,&clientMotion,rounded));
+            CHECK(!current.matches(&clientShape,&hostMotion,rounded));
+            CHECK(!current.matches(&hostShape,&hostMotion,rounded));
+            rounded.y-=.078;
+            CHECK(current.matches(&clientShape,&clientMotion,rounded));
+            rounded.x+=.25;
+            CHECK(!current.matches(&clientShape,&clientMotion,rounded));
+            CHECK(!current.matches(&clientShape,&clientMotion,sample.start));
+            CHECK(!current.matches(&clientShape,&clientMotion,{pos.x,NAN,pos.z}));
+            current={};
+            CHECK(!current.matches(&clientShape,&clientMotion,pos));
+            CHECK(!current.matches(nullptr,nullptr,{}));
+        }
+    }
     constexpr auto hay="minecraft:hay_block";
     constexpr auto air="minecraft:air";
     constexpr auto oak="minecraft:oak_leaves";

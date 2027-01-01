@@ -65,7 +65,7 @@ Toggle toggles[]{
     {"longJump", "Long jump", "Tap and release Sneak during a sustained super sprint to leap forward.", &Config::longJump},
     {"trickJump", "Trick jump", "Allow trick animations when jumping during a super sprint or a quick direction change.", &Config::trickJump},
     {"breakfall", "Breakfall", "Hold the breakfall key as you land. Hold Forward too to roll.", &Config::breakfall},
-    {"dodge", "Dodge", "Press the dodge key while moving on the ground. Epic Fight handles dodges in combat.", &Config::dodge},
+    {"dodge", "Dodge", "Dodge while moving on the ground. On a shared key, an equipped Epic Fight dodge takes priority in combat.", &Config::dodge},
     {"vault", "Vault", "Automatically vault suitable obstacles during a super sprint.", &Config::vault},
     {"wallJump", "Wall jump", "Press Jump again while airborne beside a wall to push off it.", &Config::wallJump},
     {"wallRun", "Wall run", "Super sprint toward a wall, look up and hold Jump to run up it.", &Config::wallRun},

@@ -13,6 +13,7 @@
 #include "mc/world/phys/AABB.h"
 #ifndef PARCOOL_CRAWL_TEST
 #include "Dive.h"
+#include "HideAdapter.h"
 #include "mc/deps/vanilla_components/StateVectorComponent.h"
 #include "ll/api/memory/Hook.h"
 #include "mc/deps/ecs/WeakEntityRef.h"
@@ -187,6 +188,7 @@ LL_STATIC_HOOK(
     bool const watched = sample && prepare(*sample, shape);
     if (skydive.load() && integratedPlayer.shape.load()==&shape) skyStep(shape,motion);
     origin(context, ground, snow, equipment, input, shape, rotation, flags, fall, travel, motion, region);
+    if(cover::anchored(shape,motion))*motion.mPosDelta=Vec3{};
     if (watched && physical(shape)) ++sample->lowAfter;
 }
 #endif

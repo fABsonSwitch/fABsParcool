@@ -3,6 +3,7 @@
 #include "Interop.h"
 #include "PoseRender.h"
 #include "ll/api/event/entity/ActorHurtEvent.h"
+#include "ll/api/memory/Hook.h"
 #include "ll/api/service/TargetedBedrock.h"
 #include "mc/client/game/IClientInstance.h"
 #include "mc/client/game/ClientInstance.h"
@@ -11,6 +12,9 @@
 #include "mc/client/renderer/game/LevelRenderer.h"
 #include "mc/client/renderer/game/LevelRendererPlayer.h"
 #include "mc/deps/vanilla_components/StateVectorComponent.h"
+#include "mc/deps/vanilla_components/AABBShapeComponent.h"
+#include "mc/entity/components/RenderPositionComponent.h"
+#include "mc/entity/systems/MoveTowardsClosestSpaceSystemImpl.h"
 #include "mc/entity/components/MobHurtTimeComponent.h"
 #include "mc/server/ServerPlayer.h"
 #include "mc/world/actor/ActorSoundIdentifier.h"
@@ -19,6 +23,7 @@
 #include "mc/world/level/block/Block.h"
 #include "mc/world/phys/HitResult.h"
 #include <atomic>
+#include <mutex>
 #include <vector>
 
 namespace parcool::cover {
@@ -32,6 +37,38 @@ int previousView=-1;
 bool returnHost{};
 std::atomic<Player*> protectedActor{};
 std::atomic_bool occupied{};
+struct Anchor {
+    std::atomic<AABBShapeComponent const*> address{};
+    std::mutex lock;
+    Binding binding;
+    void clear() {
+        std::lock_guard guard(lock);
+        address=nullptr;
+        binding={};
+    }
+    void bind(Player& p,Point target) {
+        auto const* box=&*p.mBuiltInComponents->mAABBShapeComponent;
+        std::lock_guard guard(lock);
+        binding={box,&*p.mBuiltInComponents->mStateVectorComponent,target};
+        address=box;
+    }
+    bool owns(AABBShapeComponent const& shape,StateVectorComponent const& motion) noexcept {
+        if(address.load(std::memory_order_relaxed)!=&shape)return false;
+        std::lock_guard guard(lock);
+        return binding.matches(&shape,&motion,{motion.mPos->x,shape.mAABB->min.y,motion.mPos->z});
+    }
+};
+Anchor localAnchor,hostAnchor;
+// Bedrock performs a separate nearest-space push after travel. Ignore only
+// the movement correction at an active cover point. No persistent actor flags.
+LL_STATIC_HOOK(CoverPush,ll::memory::HookPriority::Normal,&::MoveTowardsClosestSpaceSystemImpl::doTick,void,
+    ::StrictEntityContext const& entity,::ActorDataFlagComponent const& flags,
+    ::AABBShapeComponent const& shape,::DepenetrationComponent const& depenetration,
+    ::Optional<::MovementInterpolatorComponent const> interpolation,::StateVectorComponent& motion,
+    bool client,::GetCollisionShapeViews const& views,::IConstBlockSource const& region) {
+    if((client?localAnchor:hostAnchor).owns(shape,motion))return;
+    origin(entity,flags,shape,depenetration,interpolation,motion,client,views,region);
+}
 Point feet(Player& p){
     auto const v=p.getFeetPos();
     return {v.x,v.y,v.z};
@@ -99,11 +136,19 @@ void effects(LocalPlayer& p) noexcept {
         }
     }catch(...){}
 }
-void place(Player& p,Point dest){
+void place(Player& p,Point dest,Phase step=Phase::Returning){
     auto const old=p.getFeetPos();
-    auto const offset=p.mBuiltInComponents->mStateVectorComponent->mPos->y-old.y;
+    auto& state=*p.mBuiltInComponents->mStateVectorComponent;
+    auto const offset=state.mPos->y-old.y;
     p._setPos({float(dest.x),float(dest.y)+offset,float(dest.z)});
-    *p.mBuiltInComponents->mStateVectorComponent->mPosDelta=Vec3{};
+    *state.mPosDelta=Vec3{};
+    // Preserve the three eased entry samples. Once stationary or returning,
+    // do not interpolate from the collision-resolved position outside cover.
+    if(step!=Phase::Entering && p.isLocalPlayer()){
+        *state.mPosPrev=*state.mPos;
+        if(auto render=p.getEntityContext().tryGetComponent<::RenderPositionComponent>())
+            *render->mValue=*state.mPos;
+    }
     p.setFallDistance(0.f);
 }
 void leave(Player& p){
@@ -140,7 +185,14 @@ void restore(){
     previousView=-1;
 }
 }
+bool start(){return CoverPush::hook()>=0;}
+bool stop(){return CoverPush::unhook();}
+bool anchored(AABBShapeComponent const& shape,StateVectorComponent const& motion) noexcept {
+    return localAnchor.owns(shape,motion) || hostAnchor.owns(shape,motion);
+}
 void reset(){
+    localAnchor.clear();
+    hostAnchor.clear();
     restore();
     action={};
     occupied=false;
@@ -164,12 +216,15 @@ void local(LocalPlayer& p,bool allowed,bool land,bool sneak,bool held,render::Ju
             effects(p);
         }
         if(options.getPlayerViewPerspective()!=1)options.setPlayerViewPerspective(1);
-        place(p,area.position(action.age));
+        auto const target=area.position(action.age);
+        place(p,target,phase(action.age));
+        localAnchor.bind(p,target);
         pose.hiding=true;
         pose.hideStanding=area.upright;
         pose.hideYaw=area.yaw;
         occupied=true;
     }else if(was){
+        localAnchor.clear();
         occupied=false;
         returnHost=true;
         effects(p);
@@ -178,10 +233,13 @@ void local(LocalPlayer& p,bool allowed,bool land,bool sneak,bool held,render::Ju
     }
 }
 void host(ServerPlayer& p){
-    if(action.doing && p.isAlive() && !p.getVehicle() && nearby(p)){
+    if(action.doing && p.isAlive() && !p.isSpectator() && !p.getVehicle() && nearby(p)){
         protectedActor=&p;
-        place(p,area.position(action.age));
+        auto const target=area.position(action.age);
+        place(p,target,phase(action.age));
+        hostAnchor.bind(p,target);
     }else{
+        if(hostAnchor.address.load())hostAnchor.clear();
         if(returnHost)leave(p);
         protectedActor=nullptr;
         returnHost=false;

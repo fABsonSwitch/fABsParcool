@@ -12,6 +12,22 @@ struct Cell {
     Cell above() const { return {x,y+1,z}; }
 };
 struct Point { double x{},y{},z{}; };
+// Match both components on the correct simulation side. No entity or
+// component pointer in this snapshot is ever dereferenced by the consumer.
+struct Binding {
+    void const* shape{};
+    void const* motion{};
+    Point target{};
+    bool matches(void const* box,void const* state,Point feet) const noexcept {
+        if(!shape || shape!=box || !motion || motion!=state)return false;
+        // One travel step can already have applied the normal gravity offset.
+        // A teleport or unrelated correction must cancel the exception.
+        return std::abs(feet.x-target.x)<.125 && std::abs(feet.y-target.y)<.125 &&
+               std::abs(feet.z-target.z)<.125;
+    }
+};
+enum class Phase { Entering, Settled, Returning };
+inline Phase phase(int age) noexcept {return age<3?Phase::Entering:Phase::Settled;}
 inline bool inReach(Point a, Point b) {
     double dx=a.x-b.x,dy=a.y-b.y,dz=a.z-b.z;
     return dx*dx+dy*dy+dz*dz<1.8*1.8;

@@ -1,10 +1,15 @@
 #pragma once
 class LocalPlayer;
 class ServerPlayer;
+struct AABBShapeComponent;
+struct StateVectorComponent;
 namespace ll::event { inline namespace entity { class ActorHurtEvent; } }
 namespace parcool {
 namespace render { struct Jumps; }
 namespace cover {
+bool start();
+bool stop();
+bool anchored(AABBShapeComponent const&,StateVectorComponent const&) noexcept;
 void reset();
 bool pending();
 bool active();
