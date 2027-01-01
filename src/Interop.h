@@ -12,6 +12,7 @@ void reset() noexcept;
 // Live speed gates. Call outside game-state locks. Ordinary combat alone is allowed.
 [[nodiscard]] bool blocked(std::uint64_t actor) noexcept;
 [[nodiscard]] bool epicCombat() noexcept;
+[[nodiscard]] bool epicMenuOpen() noexcept;
 struct CombatFrame {
     bool battle{}, movementLocked{}, inaction{};
 };

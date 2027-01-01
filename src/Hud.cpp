@@ -1,6 +1,7 @@
 #include "Hud.h"
 #include "GrappleAdapter.h"
 #include "HudLayout.h"
+#include "Interop.h"
 #include "Learning.h"
 #include "Settings.h"
 #include "StaminaBar.h"
@@ -229,7 +230,7 @@ void draw(ll::event::AfterUIRenderEvent& e){
     UIScene const& current=ui.mCurrentScene;
     auto const* top=ui.mClient.getTopScene();
     if(!gameplayLayer(ui.mClient.isInGameInputEnabled(),
-                     top && top!=static_cast<AbstractScene const*>(&current)))return;
+                     top && top!=static_cast<AbstractScene const*>(&current),interop::epicMenuOpen()))return;
     auto cfg=settings::current();
     auto size=e.screenView().mSize.get();
     hook::drawTarget(ui,size.x,size.y);

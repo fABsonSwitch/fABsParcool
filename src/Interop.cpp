@@ -184,13 +184,23 @@ bool replaying() noexcept {
     return (state.flags & (replayActive | replayPaused | exporting | previewing | catchingUp)) != 0;
 }
 
+// Actor zero queries modal input independently of the player's combat mode.
+// A shoulder camera alone must never hide the stamina or targeting HUD.
+static bool hasMenu(Module const& epic) noexcept {
+    auto camera = epic.find<uint32_t (*)(uint32_t, uint64_t)>("EpicFight_CameraV1");
+    return camera && (camera(0, 0) & 2u);
+}
+
+bool epicMenuOpen() noexcept {
+    return hasMenu(Module(L"fABsEpicFight.dll"));
+}
+
 bool blocked(uint64_t actor) noexcept {
     if (!actor || replaying()) return true;
     {
         Module epic(L"fABsEpicFight.dll");
-        auto camera = epic.find<uint32_t (*)(uint32_t, uint64_t)>("EpicFight_CameraV1");
         auto emote = epic.find<int (*)(uint64_t)>("EpicFight_EmoteV1");
-        if ((camera && (camera(0, 0) & 2u)) || (emote && emote(actor) == 1)) return true;
+        if (hasMenu(epic) || (emote && emote(actor) == 1)) return true;
     }
     return vetoed(actor);
 }

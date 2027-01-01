@@ -112,6 +112,7 @@ void fixtureTests(ParcoolApiV1 const& api) {
     auto setMode = std::bit_cast<void (*)(uint32_t)>(GetProcAddress(epic, "testMode"));
     setMode(1);
     CHECK(epicCombat() && !blocked(707));
+    CHECK(!epicMenuOpen());
     auto fallback=[](CombatFrame f){return f.battle && !f.inaction && !f.movementLocked;};
     CHECK(fallback(combatFrame(707,-1)));
     setMode(10);
@@ -134,10 +135,13 @@ void fixtureTests(ParcoolApiV1 const& api) {
     setMode(2);
     CHECK(!combatFrame(707,-1).battle);
     CHECK(!epicCombat() && blocked(707));
+    CHECK(epicMenuOpen());
     setMode(3);
+    CHECK(!epicMenuOpen());
     CHECK(blocked(707) && !blocked(303));
     CHECK(FreeLibrary(epic));
     CHECK(!GetModuleHandleW(L"fABsEpicFight.dll") && !blocked(707));
+    CHECK(!epicMenuOpen());
     auto playback = load(L".\\playback.dll");
     setMode = std::bit_cast<void (*)(uint32_t)>(GetProcAddress(playback, "testMode"));
     for (auto flag : {0, 1, 2, 3, 64, 128, 256, 100, 101, 102, 103, 104, 105, 106}) {

@@ -5,7 +5,7 @@
 namespace parcool::hud {
 // Bedrock can render the HUD under an open skill or configuration screen.
 // A passive overlay that leaves gameplay input active should not hide it.
-constexpr bool gameplayLayer(bool input,bool covered) noexcept {return input || !covered;}
+constexpr bool gameplayLayer(bool input,bool covered,bool modal) noexcept {return !modal && (input || !covered);}
 
 struct Position {
     float x{-1},y{-1};
