@@ -342,8 +342,15 @@ void local(LocalPlayer& p) {
         // stamina before any action checks, including a one-tick dive landing.
         bool const worn=isGlove(p.getArmor(SharedTypes::Legacy::ArmorSlot::Torso));
         auto const& footwear=p.getArmor(SharedTypes::Legacy::ArmorSlot::Feet);
+        // A same-dimension respawn can reuse the local player's runtime ID.
+        // ParCool copies the unlocked actions on death, not the stamina pool.
+        if(owner && !p.isAlive())motion.reset();
         motion.equipment(worn,playable && !footwear.isNull() && footwear.getTypeName()=="parcool:traceur_boots");
         motion.beginTick(input);
+        if(playable && motion.exhausted && input.sprinting){
+            p.setSprinting(false);
+            input.sprinting=false;
+        }
         bool const wasHiding=cover::active();
         bool const diveLanding=input.onGround && dive.doing;
         bool const wasOnLedge=ledgeState.controlling() || barState.doing || barState.moving || poleState.doing;
