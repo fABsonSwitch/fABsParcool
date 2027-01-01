@@ -16,14 +16,22 @@ TEXTURES = {
     "grappling_hook": "2cb2a7b4cfaf4336cc9a8eef6a8b0101e1e34f84e317f455471ff5a121369948",
 }
 FORMAT = "1.21.90"
+ROPE_TEXTURES = ("misc/grapple_rope", "item/grappling_hook_model", "misc/grapple_target")
+ATTACHMENT = RP+"attachables/parcool.grappling_hook.json"
+GEOMETRY = RP+"models/entity/parcool.grappling_hook.geo.json"
+GRIP = RP+"animations/parcool.grappling_hook.animation.json"
+SOUNDS = RP+"sounds/sound_definitions.json"
 
 
 def names():
+    yield from (ATTACHMENT, GEOMETRY, GRIP, SOUNDS)
     yield BP+"manifest.json"
     yield RP+"manifest.json"
     yield RP+"texts/languages.json"
     yield RP+"texts/en_US.lang"
     yield RP+"textures/item_texture.json"
+    for texture in ROPE_TEXTURES:
+        yield RP+"textures/parcool/"+texture+".png"
     for item in TEXTURES:
         yield BP+f"items/{item}.json"
         yield BP+f"recipes/{item}.json"
@@ -53,12 +61,78 @@ def manifest(folder, version):
     return encode(doc)
 
 
+def held_hook(z):
+    name = "parcool:grappling_hook"
+    shape = "geometry.parcool.grappling_hook"
+    model = json.loads(z.read("assets/parcool/models/item/grappling_hook_in_hand.json"))
+    cubes = []
+    for part in model["elements"]:
+        if part.get("rotation", {}).get("angle", 0):
+            raise ValueError("Unexpected hook part rotation")
+        start, end = part["from"], part["to"]
+        size = [round(b-a, 4) for a, b in zip(start, end, strict=True)]
+        origin = [round(8-end[0], 4), round(16+start[1], 4), round(start[2]-8, 4)]
+        uv = {}
+        for face, spec in part["faces"].items():
+            if spec.get("rotation") or spec["texture"] != "#1":
+                raise ValueError("Unsupported grappling hook UV")
+            axis = {"east": 0, "west": 0, "up": 1, "down": 1, "north": 2, "south": 2}[face]
+            if any(n == 0 for i, n in enumerate(size) if i != axis):
+                continue
+            u, v, x, y = [a*2 for a in spec["uv"]]
+            if face in ("up", "down"):
+                u, x, v, y = x, u, y, v
+            target = {"east": "west", "west": "east"}.get(face, face)
+            uv[target] = {"uv": [u, v], "uv_size": [x-u, y-v]}
+        cubes.append({"origin": origin, "size": size, "uv": uv})
+    if len(cubes) != 8 or model["texture_size"] != [32, 32]:
+        raise ValueError("Unexpected grappling hook geometry")
+    description = {"identifier": shape, "texture_width": 32, "texture_height": 32,
+                   "visible_bounds_width": 4, "visible_bounds_height": 4, "visible_bounds_offset": [0, 1.5, 0]}
+    grip = {"name": "grapple_grip", "pivot": [0, 24, 0],
+            "binding": "q.item_slot_to_bone_name(c.item_slot)", "cubes": cubes}
+    geometry = {"format_version": "1.16.0", "minecraft:geometry": [{"description": description, "bones": [grip]}]}
+    # Transform the neutral Java camera pose into the Bedrock wrist basis.
+    view = "animation.parcool.grappling_hook.view"
+    pose = {"rotation": [82.34722, 61.29067, -52], "position": [-4.00907, .62590, -3.53266]}
+    animation = {"format_version": "1.8.0", "animations": {
+        view: {"loop": True, "bones": {"grapple_grip": pose}}}}
+    desc = {"identifier": name, "materials": {"default": "entity_alphatest", "enchanted": "entity_alphatest_glint"},
+            "textures": {"default": "textures/parcool/item/grappling_hook_model",
+                         "enchanted": "textures/misc/enchanted_item_glint"},
+            "geometry": {"default": shape}, "animations": {"view": view},
+            "scripts": {"animate": [{"view": "c.is_first_person"}]},
+            "render_controllers": ["controller.render.item_default"]}
+    return {GEOMETRY: encode(geometry), GRIP: encode(animation),
+            ATTACHMENT: encode({"format_version": "1.10.0", "minecraft:attachable": {"description": desc}})}
+
+
+def hook_audio(z):
+    source = json.loads(z.read("assets/parcool/sounds.json"))
+    paths = {"item/crossbow/shoot": "crossbow/shoot", "block/chain/break": "dig/chain",
+             "entity/itemframe/rotate_item": "block/itemframe/rotate_item"}
+    events = {}
+    for event in ("grapple.shot", "grapple.attach", "grapple.detach"):
+        sounds = []
+        for entry in source[event]["sounds"]:
+            sound = {"name": entry} if isinstance(entry, str) else dict(entry)
+            path = sound["name"]
+            sound["name"] = "sounds/"+paths[path[:-1]]+path[-1]
+            sounds.append(sound)
+        events["parcool."+event] = {"category": "player", "sounds": sounds}
+    return encode({"format_version": "1.14.0", "sound_definitions": events})
+
+
 def generate(jar, version):
     if sha256(Path(jar).read_bytes()).hexdigest() != SOURCE:
         raise ValueError("Expected the ParCool 4.0.2.0 JAR for Minecraft 1.21.1")
     out = {folder+"manifest.json": manifest(folder, version) for folder in PACK}
     atlas, text = {}, []
     with ZipFile(jar) as z:
+        out.update(held_hook(z))
+        out[SOUNDS] = hook_audio(z)
+        for texture in ROPE_TEXTURES:
+            out[RP+"textures/parcool/"+texture+".png"] = z.read("assets/parcool/textures/"+texture+".png")
         lang = json.loads(z.read("assets/parcool/lang/en_us.json"))
         for item in TEXTURES:
             key = f"parcool:{item}"
@@ -116,4 +190,4 @@ def validate(files, version):
         raise ValueError("Equipment files differ from the verified conversion")
 
 
-EQUIPMENT_SHA = "4d46f902ecd447d075bde1393c5c2c13b64fbcf26805e043df61c1d60068f483"
+EQUIPMENT_SHA = "c8f967606e995e76ebfb89016a6082a98b4f9d4757ee9360c9bfe61078286901"

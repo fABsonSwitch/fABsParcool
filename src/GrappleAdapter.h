@@ -4,6 +4,7 @@
 #include <optional>
 
 class LocalPlayer;
+class MinecraftUIRenderContext;
 
 namespace parcool::hook {
 // Simulation calls run on the local tick. Only the input latch crosses
@@ -11,12 +12,22 @@ namespace parcool::hook {
 struct Frame {
     bool enabled{}, canStart{}, jumpPressed{}, sneak{}, inFluid{};
     float forward{}, left{};
+    bool showTarget{true};
+    bool actionSounds{true};
+};
+struct Swing {
+    bool active{},attached{};
+    obstacle::Vector direction{},acceleration{};
 };
 struct Result {
     std::optional<obstacle::Vector> velocity;
     bool active{}, attached{};
+    Swing pose{};
 };
 bool key(int code,bool pressed) noexcept;
+bool startRenderer() noexcept;
+bool stopRenderer() noexcept;
+void drawTarget(MinecraftUIRenderContext&,float width,float height) noexcept;
 void reset() noexcept;
 Result local(LocalPlayer&, Frame const&) noexcept;
 } // namespace parcool::hook

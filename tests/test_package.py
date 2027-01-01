@@ -91,6 +91,10 @@ class ClientPackage(unittest.TestCase):
             (eq.RP+"manifest.json", eq.manifest(eq.RP, "0.0.0"), "pack identity"),
             (eq.RP+"textures/items/parcool/hook.png", b"bad", "equipment sprite"),
             (eq.BP+"recipes/grappling_hook.json", b"{}", "verified conversion"),
+            (eq.GEOMETRY, b"{}", "verified conversion"),
+            (eq.ATTACHMENT, None, "ZIP layout"),
+            (eq.GRIP, b"{}", "verified conversion"),
+            (eq.SOUNDS, b"{}", "verified conversion"),
             (eq.RP+"texts/en_US.lang", b"bad", "verified conversion"),
         ):
             with self.subTest(target=target):

@@ -7,6 +7,9 @@
 #include "mc/client/input/Keymapping.h"
 #include "mc/client/options/IOptionRegistry.h"
 #include "mc/client/player/LocalPlayer.h"
+#include "mc/deps/audio/SoundPlayerInterface.h"
+#include "mc/deps/audio/ServerSoundHandle.h"
+#include "mc/world/level/Level.h"
 #include "mc/deps/vanilla_components/HorizontalCollisionFlagComponent.h"
 #include "mc/deps/vanilla_components/VerticalCollisionFlagComponent.h"
 #include "mc/world/item/ItemStack.h"
@@ -17,6 +20,9 @@
 #include "mc/world/phys/HitResult.h"
 
 namespace parcool::hook {
+void publishCable(LocalPlayer&,grapple::Grapple const&);
+void clearCable() noexcept;
+void publishTarget(LocalPlayer&,grapple::Point);
 namespace {
 using namespace grapple;
 using Cell=std::array<int,3>;
@@ -80,8 +86,19 @@ struct Blocks {
 };
 
 Grapple action;
+Preview preview;
 constexpr Rules cfg{};
 Controls controls;
+
+void cue(LocalPlayer& p, Phase before, Phase after) noexcept {
+    if(before==after)return;
+    try {
+        auto audio=p.getLevel().getSoundPlayer();
+        if(after==Phase::Flying)audio->play("parcool.grapple.shot",p.getPosition(),.7f,1.5f,std::nullopt);
+        else if(after==Phase::Attached)audio->play("parcool.grapple.attach",p.getPosition(),.9f,1.4f,std::nullopt);
+        else if(before==Phase::Attached)audio->play("parcool.grapple.detach",p.getPosition(),.4f,1.6f,std::nullopt);
+    }catch(...) {}
+}
 
 Bindings bindings(LocalPlayer& p) {
     auto layout=p.mClient.getOptions().getCurrentKeyboardRemapping();
@@ -101,6 +118,8 @@ bool key(int code,bool down) noexcept {
 }
 
 void reset() noexcept {
+    clearCable();
+    preview={};
     controls.sample({});
     action={};
 }
@@ -113,7 +132,9 @@ Result local(LocalPlayer& p,Frame const& f) noexcept {
         bool capture=held && (f.canStart || action.phase!=Phase::Idle);
         auto keys=controls.sample(capture ? bindings(p) : Bindings{});
         bool attack=keys.attackPressed;
-        if (action.phase==Phase::Idle && !action.momentumTicks && !attack) return {};
+        bool show=capture && f.showTarget && !attack && action.phase==Phase::Idle;
+        if(!show && preview.target) {preview.target.reset();clearCable();}
+        if (!show && action.phase==Phase::Idle && !action.momentumTicks && !attack) return {};
 
         Blocks blocks{p,p.getDimensionBlockSource(),{}};
         Geometry geometry(blocks);
@@ -126,6 +147,12 @@ Result local(LocalPlayer& p,Frame const& f) noexcept {
         in.forward=f.forward;
         in.left=f.left;
         in.aim={point(p.getEyePos()),point(p.getViewVector(1.f)),point(p.getPosDelta())};
+        if(show) {
+            preview.update(geometry,in.aim,cfg,true);
+            if(preview.target && !blocks.missing)publishTarget(p,preview.target->point);
+            else clearCable();
+            if(!action.momentumTicks)return {};
+        }
         in.horizontalLook=obstacle::horizontal(p.getRotation().y,1.);
         in.feet=point(p.getFeetPos());
         in.grounded=p.isOnGround();
@@ -139,12 +166,19 @@ Result local(LocalPlayer& p,Frame const& f) noexcept {
             BlockPos cell{b[0],b[1],b[2]};
             in.anchorGone=!blocks.loaded(cell) || blocks.source.getBlock(cell).isAir();
         }
+        auto before=action.phase;
         auto velocity=action.step(in,cfg,geometry);
         if(blocks.missing || (velocity && !std::isfinite(dot(*velocity,*velocity)))) {
             reset();
             return {};
         }
-        return {velocity,action.phase!=Phase::Idle,action.phase==Phase::Attached};
+        if(f.actionSounds)cue(p,before,action.phase);
+        if(action.phase==Phase::Idle) {if(!show)clearCable();}
+        else publishCable(p,action);
+        bool active=action.phase!=Phase::Idle,attached=action.phase==Phase::Attached;
+        Swing pose{};
+        if(active)pose={true,attached,direction(action.rope.pivot,attachment(in.feet)),action.acceleration};
+        return {velocity,active,attached,pose};
     } catch (...) {
         reset();
         return {};

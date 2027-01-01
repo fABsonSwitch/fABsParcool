@@ -1,4 +1,5 @@
 #include "Hud.h"
+#include "GrappleAdapter.h"
 #include "HudLayout.h"
 #include "Learning.h"
 #include "Settings.h"
@@ -227,6 +228,7 @@ void draw(ll::event::AfterUIRenderEvent& e){
     if(!ui.mClient.isPrimaryClient() || ui.mClient.getOptions().getHideHud())return;
     auto cfg=settings::current();
     auto size=e.screenView().mSize.get();
+    hook::drawTarget(ui,size.x,size.y);
     Position pos{cfg.hudX,cfg.hudY};
     StaminaBar bar;
     float t;

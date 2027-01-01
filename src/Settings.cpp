@@ -80,6 +80,8 @@ Toggle toggles[]{
     {"poleClimb", "Pole climb", "Face a pole and hold the grab key. Move toward it to climb or away to descend.", &Config::poleClimb},
     {"slideDown", "Slide down", "Hold the grab key while falling beside a wall to slow your descent.", &Config::slideDown},
     {"grapple", "Grappling hook", "With a hook in hand, press Attack to fire or detach. Hold Use to reel in or Sneak to let out rope. Jump to release with a boost.", &Config::grapple},
+    {"grappleTarget", "Grapple target", "Show where the hook will land, including targets found by aim assist.", &Config::grappleTarget},
+    {"actionSounds", "Action sounds", "Play ParCool sounds when firing, attaching and releasing the hook.", &Config::actionSounds},
     {"superSprint", "Super sprint", "Allow actions that depend on sprint timing. Fast run controls your speed.", &Config::superSprint},
     {"enableActionsWithSprint", "Use regular sprint for actions",
      "Use regular sprint instead of fast run for super sprint timing.", &Config::enableActionsWithSprint},
@@ -109,6 +111,18 @@ void warn(Text message) noexcept {
 Config decode(Json const& source) {
     if (!source.is_object()) throw std::invalid_argument("Expected settings object");
     Config cfg;
+    if (source.contains("targetIndicatorSize")) {
+        auto const& size = source.at("targetIndicatorSize");
+        if (!size.is_number_integer() || size < 3 || size > 64)
+            throw std::invalid_argument("Grapple target size outside 3 to 64");
+        cfg.targetIndicatorSize = size.get<int>();
+    }
+    if (source.contains("ropeSag")) {
+        auto const& sag = source.at("ropeSag");
+        if (!sag.is_number() || !std::isfinite(sag.get<double>()) || sag < 0 || sag > 2)
+            throw std::invalid_argument("Rope sag outside 0 to 2");
+        cfg.ropeSag = sag.get<float>();
+    }
     for (auto const& option : toggles) {
         if (source.contains(option.key)) cfg.*option.field = source.at(option.key).get<bool>();
     }
@@ -139,6 +153,8 @@ Config decode(Json const& source) {
 // The temporary file stays on the same volume. Never truncate a player's existing settings.
 void write(fs::path const& target, Json& original, Config const& cfg) {
     Json next = original;
+    next["targetIndicatorSize"] = cfg.targetIndicatorSize;
+    next["ropeSag"] = cfg.ropeSag;
     for (auto const& option : toggles) next[option.key] = cfg.*option.field;
     for (auto const& option : display) next[option.key] = cfg.*option.field;
     for (auto const& axis : axes) next[axis.key] = cfg.*axis.field;
@@ -238,9 +254,24 @@ void setPosition(void* data, double percent) noexcept {
     state.store(cfg);
 }
 
+void setTargetSize(void*, int64_t size) noexcept {
+    if (size < 3 || size > 64) return;
+    std::lock_guard guard(lock);
+    auto cfg = current();
+    cfg.targetIndicatorSize = static_cast<int>(size);
+    state.store(cfg);
+}
+void setRopeSag(void*, double sag) noexcept {
+    if (!std::isfinite(sag) || sag < 0 || sag > 2) return;
+    std::lock_guard guard(lock);
+    auto cfg = current();
+    cfg.ropeSag = static_cast<float>(sag);
+    state.store(cfg);
+}
+
 bool configure(Api const& api) {
     if (!api.beginScreen || !api.addCategory || !api.addBool || !api.addEnum || !api.addFloat ||
-        !api.addButton || !api.setOnSave ||
+        !api.addInt || !api.addButton || !api.setOnSave ||
         !api.unregister || !api.beginScreen(id, "fABs ParCool")) return false;
     registered = true;
     if (!api.addCategory(id, "movement", "Movement")) return false;
@@ -250,6 +281,11 @@ bool configure(Api const& api) {
         if (!api.addEnum(id, b.key, b.label, b.tip, b.choices, getKey, setKey, &b)) return false;
     if (!api.addButton(id, "learn", "Learn actions", "Return to gameplay to choose actions to learn.",
                        [](void*) { pending.store(Request::learn); }, nullptr)) return false;
+    if (!api.addCategory(id, "grappleView", "Grappling hook") ||
+        !api.addInt(id, "targetIndicatorSize", "Target size", "Size of the landing marker in HUD pixels.",
+                    3, 64, [](void*) -> int64_t { return current().targetIndicatorSize; }, setTargetSize, nullptr) ||
+        !api.addFloat(id, "ropeSag", "Rope sag", "Set to zero to keep loose rope straight.",
+                      0., 2., .05, "%.2f", [](void*) -> double { return current().ropeSag; }, setRopeSag, nullptr)) return false;
     if (!api.addCategory(id, "hud", "Stamina HUD")) return false;
     for (auto& t : display)
         if (!api.addBool(id, t.key, t.label, t.hint, getToggle, setToggle, &t)) return false;

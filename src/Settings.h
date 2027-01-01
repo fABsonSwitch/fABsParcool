@@ -27,6 +27,10 @@ struct Config {
     bool poleClimb{true};
     bool slideDown{true};
     bool grapple{true};
+    bool grappleTarget{true};
+    bool actionSounds{true};
+    int targetIndicatorSize{11};
+    float ropeSag{1.f};
     int hangKey{0xba}; // VK_OEM_1 on Windows
     int crawlKey{'F'};
     int dodgeKey{0xC0}; // VK_OEM_3 (backtick on US keyboards)

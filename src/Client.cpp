@@ -331,8 +331,9 @@ void local(LocalPlayer& p) {
         host.chargeDelta=0;
         auto rope=hook::local(p,{cfg.grapple && input.enabled && !inCover && !input.fallFlying,
                                  !wasOnLedge && !horizontal.doing && !descent.doing,
-                                 jump && !previousJump,shift,input.inFluid,forward,left});
+                                 jump && !previousJump,shift,input.inFluid,forward,left,cfg.grappleTarget,cfg.actionSounds});
         bool const onRope=rope.active || rope.velocity.has_value();
+        jumps.grapple=rope.pose;
         host.hookMotion=false;
         if(takeoff && canCharge && charge.doing && !onRope){
             auto extra=charge.onJump();
@@ -631,7 +632,7 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
 } // namespace
 
 class Mod {
-    bool tick{},server{},configured{},show{},poses{},falls{},dodges{},crawls{};
+    bool tick{},server{},configured{},show{},poses{},falls{},dodges{},crawls{},ropeRenderer{};
     ll::event::ListenerPtr keys,exitLevel,clicks,damage;
 public:
     static Mod& instance(){static Mod mod;return mod;}
@@ -655,6 +656,7 @@ public:
                 throw std::runtime_error("Cannot register movement skills");
             if(!(dodges=dodge::start()) || !(crawls=crawl::start()))throw std::runtime_error("Cannot attach movement hooks");
             if(!(poses=render::start()) || !(falls=fall::start()))throw std::runtime_error("Cannot attach action hooks");
+            if(!(ropeRenderer=hook::startRenderer()))throw std::runtime_error("Cannot attach grappling hook renderer");
             if(!(show=hud::start()) || !(server=HostTick::hook()>=0) || !(tick=PlayerTick::hook()>=0))
                 throw std::runtime_error("Cannot attach movement hooks");
             auto& bus=ll::event::EventBus::getInstance();
@@ -702,13 +704,14 @@ public:
         if(tick && PlayerTick::unhook())tick=false;
         if(server && HostTick::unhook())server=false;
         clear();
+        if(ropeRenderer && hook::stopRenderer())ropeRenderer=false;
         if(falls && fall::stop())falls=false;
         if(dodges && dodge::stop())dodges=false;
         if(crawls && crawl::stop())crawls=false;
         if(poses && render::stop())poses=false;
         if(show && hud::stop())show=false;
         if(configured && settings::stop())configured=false;
-        return !keys && !clicks && !damage && !exitLevel && !tick && !server && !show && !configured && !poses && !falls && !dodges && !crawls;
+        return !keys && !clicks && !damage && !exitLevel && !tick && !server && !show && !configured && !poses && !falls && !dodges && !crawls && !ropeRenderer;
     }
 };
 } // namespace parcool

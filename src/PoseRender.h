@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Dodge.h"
+#include "GrappleAdapter.h"
 #include "HangDown.h"
 #include "PoleClimb.h"
 #include "SlideDown.h"
@@ -40,6 +41,7 @@ struct Jumps {
     bool barJump{};
     float oldAngle{}, angle{}, oldAngularSpeed{}, angularSpeed{};
     Wall::Direction pole{}, slideDown{};
+    hook::Swing grapple{};
 
     void traverse(HangDown const& bar, PoleClimb const& climb, SlideDown const& descent) noexcept {
         barAxis=bar.doing ? bar.axis : HangDown::Axis::None;
