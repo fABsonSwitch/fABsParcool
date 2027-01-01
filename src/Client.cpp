@@ -160,6 +160,7 @@ void clear() {
         host={};
         zipline::reset();
         resetMotion();
+        cover::forgetAir();
     }
     interop::reset();
     learning::reset();
@@ -656,7 +657,9 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
     float frictionDamage{};
     {
         std::lock_guard lock(simulation);
-        if(!id || !mIsHostingPlayer || host.player!=id || host.dimension!=int(getDimensionId()))return;
+        if(!mIsHostingPlayer)return;
+        cover::settle(*this);
+        if(!id || host.player!=id || host.dimension!=int(getDimensionId()))return;
         host.ready=active && isAlive();
         if(host.ready && !isSpectator() && settings::current().enabled) {
             auto const& footwear=getArmor(SharedTypes::Legacy::ArmorSlot::Feet);

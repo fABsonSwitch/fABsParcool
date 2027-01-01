@@ -1,4 +1,5 @@
 #include "PoseRender.h"
+#include "HideAdapter.h"
 
 #if __has_include("../build/pose/PoseData.h")
 #include "../build/pose/PoseData.h"
@@ -117,8 +118,8 @@ void write(BoneOrientationTransform& transform,rig::Raw const& raw) noexcept {
     r.x=raw[3]; r.y=raw[4]; r.z=raw[5];
 }
 
-// Save exactly the overwritten position/rotation channels. Never write
-// scale or the item sockets. Nested controller passes can refresh the same
+// Save the overwritten channels, including item scales only in cover.
+// Nested controller passes can refresh the same
 // hierarchy, but always blend from vanilla rather than our previous result.
 struct Edit {
     std::shared_ptr<AnimationComponent> owner;
@@ -130,6 +131,8 @@ struct Edit {
     rig::Channels rest{}, saved{}, target{};
     bool written{}, entityHead{};
     rig::CapeMount cape{};
+    rig::CoverSocket hands[2]{};
+    bool concealed{};
 
     bool apply(Bones& bones) noexcept {
         if (bones.size()!=count) return false;
@@ -164,6 +167,11 @@ struct Edit {
                 }
             }
         }
+        if(concealed)for(unsigned j=rig::ItemR;j<rig::Size;++j){
+            auto& b=bones[layout[j]];
+            if(rig::same(b.mName->getString(),rig::names[j]))
+                hands[j-rig::ItemR].tuck(b.mTransform->mData[2].get());
+        }
         written=true;
         return true;
     }
@@ -171,6 +179,11 @@ struct Edit {
         if (!written) return;
         for (auto& [id,bones]:*owner->mBoneOrientations) {
             if (id!=key || bones.size()!=count) continue;
+            if(concealed)for(unsigned j=rig::ItemR;j<rig::Size;++j){
+                auto& b=bones[layout[j]];
+                if(rig::same(b.mName->getString(),rig::names[j]))
+                    hands[j-rig::ItemR].restore(b.mTransform->mData[2].get());
+            }
             if(cape.pinned) {
                 auto& b=bones[std::size_t(cape.index)];
                 if(rig::same(b.mName->getString(),"cape")) {
@@ -257,6 +270,7 @@ struct Scope {
         rig::Layout layout{};
         if (!rig::identify({nodes.data(),n},int(key),layout)) return;
         Edit edit{actor->mAnimationComponent,key,serial,n,layout,frame};
+        edit.concealed=cover::active();
         edit.cape.find({nodes.data(),n},layout,int(key));
         for (unsigned i=0;i<rig::written;++i) edit.rest[i]=nodes[layout[i]].rest;
         if (!enabled || generation!=epoch.load()) return;

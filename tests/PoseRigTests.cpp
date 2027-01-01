@@ -21,6 +21,14 @@ int main() {
         auto list = std::span(bones).first(std::size_t(n));
         Layout map{};
         check(identify(list,3,map));
+        CoverSocket hand;
+        Vec scale{1.f,-.5f,0.f};
+        hand.tuck(scale);
+        hand.tuck(scale);
+        check(scale.x==.0001f && scale.y==-.0001f && scale.z==0.f);
+        scale.y=.7f;
+        hand.restore(scale);
+        check(scale.x==1.f && scale.y==.7f && scale.z==0.f);
         CapeMount cape;
         bones[10]={"cape",map[Torso],3,{0,0,3,0,0,0},{.0001f,.0001f,.0001f}};
         cape.find(list,map,3);

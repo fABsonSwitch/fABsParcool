@@ -21,6 +21,8 @@ bool pending();
 bool active();
 void local(LocalPlayer&,bool allowed,bool land,bool sneak,bool held,render::Jumps&);
 void host(ServerPlayer&);
+void settle(ServerPlayer&);
+void forgetAir();
 void hurt(ll::event::ActorHurtEvent&);
 }
 }

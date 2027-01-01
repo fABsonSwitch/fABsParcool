@@ -31,6 +31,28 @@ inline bool same(std::string_view name, std::string_view wanted) noexcept {
     return true;
 }
 
+// Keep a long weapon within the cover while the hidden body is drawn.
+// Avoid a singular matrix and preserve any smaller third-party scale.
+struct CoverSocket {
+    float saved[3]{};
+    bool changed[3]{};
+    template<class V> void tuck(V& scale) noexcept {
+        auto mask=[&](float& v,unsigned axis){
+            if(!std::isfinite(v) || std::abs(v)<=.0001f)return;
+            saved[axis]=v;
+            changed[axis]=true;
+            v=std::copysign(.0001f,v);
+        };
+        mask(scale.x,0);mask(scale.y,1);mask(scale.z,2);
+    }
+    template<class V> void restore(V& scale) const noexcept {
+        auto undo=[&](float& v,unsigned axis){
+            if(changed[axis] && v==std::copysign(.0001f,saved[axis]))v=saved[axis];
+        };
+        undo(scale.x,0);undo(scale.y,1);undo(scale.z,2);
+    }
+};
+
 // Only anchor the native cape. A cloth renderer may already have hidden it
 // with a scale mask, so leave both the flap rotations and scale alone.
 struct CapeMount {

@@ -9,15 +9,106 @@ static int checks;
 #define CHECK(...) do { if(!(__VA_ARGS__)){std::printf("failure line %d\n",__LINE__);std::exit(1);}++checks;}while(false)
 int main(){
     {
+        CoverAir air;
+        CHECK(!air.update(false,false));
+        CHECK(air.update(false,true));
+        for(int i=0;i<360;++i)CHECK(air.update(true,true) && air.changed);
+        CHECK(!air.update(true,false));
+        CHECK(air.update(true,true) && !air.changed);
+        CHECK(air.update(true,false));
+        CHECK(idleEjection({},{},{.07071,-.0784,.07071}));
+        CHECK(!idleEjection({},{.04,0,0},{.1,0,0}));
+        CHECK(!idleEjection({},{},{.06,0,0}));
+    }
+    {
         Area area{{612,146,-3518},{612,147,-3518},{612.567,146,-3516.369},
                   {612.5,146,-3517.5},true,180};
+        auto same=[](Point p,Point q){return p.x==q.x && p.y==q.y && p.z==q.z;};
+        Point const idle{0,-.078,0},strafe{.1,-.078,0};
         ExitWatch watch;
-        watch.arm(Exit::Entry);
-        CHECK(!watch.stale(area.start,area,true));
-        CHECK(watch.stale({612.567,146,-3517.500},area,true));
-        watch.arm(Exit::Entry);
-        CHECK(!watch.stale({612.78,146,-3517.5},area,true));
-        CHECK(!watch.stale({612.5,146,-3516.369},area,true));
+        auto arm=[&](Exit exit=Exit::Entry,int hurt=0){watch.arm(exit,destination(area,exit),hurt);};
+        // Reported trace. X keeps the strafe and only Z returns.
+        arm();
+        auto fix=watch.observe(area,{612.667,146,-3517.5},strafe,0);
+        CHECK(fix && same(fix->target,{612.667,146,-3516.369}) && same(fix->previous,area.start));
+        CHECK(!watch.observe(area,{612.767,146,-3517.5},strafe,0)); // Once per exit.
+        // Both axes, X alone with a diagonal exit, and any tick of the window.
+        for(int tick=0;tick<6;++tick)for(int axes:{1,2,3}){
+            Area wide=area;
+            wide.start.x=613.4;
+            watch.arm(Exit::Entry,wide.start);
+            Point at=wide.start;
+            for(int i=0;i<tick;++i){
+                if(axes==2)at.x+=.1;
+                CHECK(!watch.observe(wide,at,axes==2?strafe:idle,0));
+            }
+            Point bad=at;
+            if(axes==2)bad.x+=.1;
+            Point want=bad;
+            if(axes&1)bad.x=wide.center.x;
+            if(axes&2)bad.z=wide.center.z;
+            fix=watch.observe(wide,bad,axes==2?strafe:idle,0);
+            CHECK(bool(fix)==(tick<4));
+            if(fix)CHECK(same(fix->target,want));
+        }
+        // A small offset on the second axis is restored with the large one.
+        arm();
+        fix=watch.observe(area,area.center,idle,0);
+        CHECK(fix && same(fix->target,area.start));
+        arm();
+        CHECK(!watch.observe(area,{612.5,146,-3516.369},idle,0));
+        // Roof exit shares X and Z with the center, so only Y can rewind.
+        arm(Exit::Roof);
+        fix=watch.observe(area,{612.6,146,-3517.5},strafe,0);
+        CHECK(fix && same(fix->target,{612.6,148,-3517.5}));
+        arm();
+        watch.last.y=146.4; // Landing beside the cover is not a replay.
+        CHECK(!watch.observe(area,area.start,idle,0) && watch.live);
+        // A new hit cancels. The old hit that ended cover does not.
+        arm();
+        CHECK(!watch.observe(area,{612.667,146,-3517.5},strafe,10) && !watch.live);
+        arm(Exit::Entry,10);
+        CHECK(!watch.observe(area,area.start,idle,9));
+        CHECK(watch.observe(area,{612.667,146,-3517.5},strafe,8));
+        arm(Exit::Entry,4);
+        CHECK(!watch.observe(area,area.start,idle,10) && !watch.live);
+        // Teleports, also onto a shared block center, cancel the watch.
+        for(Point to:{Point{612.5,146,-3500.5},Point{640.5,146,-3517.5},Point{612.5,180,-3517.5},
+                      Point{613.6,146,-3517.5},Point{NAN,146,-3517.5}}){
+            arm();
+            CHECK(!watch.observe(area,to,idle,0) && !watch.live);
+            watch.renew();
+            CHECK(!watch.remaining);
+        }
+        // Walking, sprinting or Fast Run across a center line keeps its speed.
+        for(double step:{.13,.2158,.2806,.3367})for(int sign:{-1,1}){
+            Area open=area;
+            open.start.z=open.center.z-sign*step;
+            watch.arm(Exit::Entry,open.start);
+            CHECK(!watch.observe(open,open.center,{0,-.078,sign*step*.546},0) && watch.live);
+        }
+        // Holding back toward the cover does not explain a full replay.
+        arm();
+        CHECK(watch.observe(area,{612.567,146,-3517.5},{0,-.078,-.118},0));
+        // A late host gets its own four ticks. Tracking continues until then.
+        arm();
+        Point at=area.start;
+        for(int i=0;i<9;++i){at.x+=.1;CHECK(!watch.observe(area,at,strafe,0));}
+        CHECK(!watch.remaining && watch.live);
+        watch.renew();
+        fix=watch.observe(area,{at.x+.1,146,-3517.5},strafe,0);
+        CHECK(fix && same(fix->target,{at.x+.1,146,-3516.369}));
+        watch.arm({});
+        watch.renew();
+        CHECK(!watch.observe(area,area.center,idle,0) && !watch.remaining);
+        // Host ownership at the anchor, inside the pair and after moving out.
+        CHECK(stillCovered(area,area.center,area.center));
+        CHECK(stillCovered(area,area.position(0),area.position(0)));
+        CHECK(stillCovered(area,{},{612.3,146,-3517.2}));
+        CHECK(!stillCovered(area,area.center,area.start));
+        CHECK(!stillCovered(area,area.center,{612.867,146,-3516.369}));
+        CHECK(!stillCovered(area,area.center,destination(area,Exit::Roof)));
+        CHECK(!stillCovered(area,{},{NAN,146,-3517.5}));
         auto shift=[&](Point eye,Point dir){return cameraShift(area.low,area.high,eye,dir);};
         CHECK(shift(area.start,{0,0,-1})==0.);
         CHECK(shift(area.center,{0,0,0})==0.);
@@ -50,19 +141,6 @@ int main(){
             auto shift=boxShift({pos.x-.3,pos.y,pos.z-.3},{pos.x+.3,pos.y+1.8,pos.z+.3},target);
             pos={pos.x+shift.x,pos.y+shift.y,pos.z+shift.z};
             CHECK(pos.x==target.x && pos.y==target.y && pos.z==target.z);
-        }
-        for(unsigned tick=0;tick<=5;++tick){
-            ExitWatch watch;
-            watch.arm(Exit::Entry);
-            for(unsigned i=0;i<tick;++i)CHECK(!watch.stale(area.start,area,true));
-            CHECK(watch.stale(area.center,area,true)==(tick<4));
-            CHECK(!watch.stale(area.center,area,true));
-            watch.arm(Exit::Roof);
-            CHECK(!watch.stale({area.center.x+.1,area.center.y,area.center.z},area,true));
-            CHECK(!watch.stale(area.center,area,false));
-            CHECK(!watch.stale(area.center,area,true));
-            watch.arm({});
-            CHECK(!watch.stale(area.center,area,true));
         }
     }
     // Range is floored after applying the NeoForge event's multiplier.

@@ -17,6 +17,7 @@
 #include "mc/entity/systems/MoveTowardsClosestSpaceSystemImpl.h"
 #include "mc/entity/systems/VanillaOffsetSystem.h"
 #include "mc/entity/components/MobHurtTimeComponent.h"
+#include "mc/entity/components_json_legacy/BreathableComponent.h"
 #include "mc/server/ServerPlayer.h"
 #include "mc/world/actor/ActorSoundIdentifier.h"
 #include "mc/world/actor/ActorType.h"
@@ -28,6 +29,7 @@
 #include "mc/world/phys/HitResult.h"
 #include <atomic>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 namespace parcool::cover {
@@ -38,7 +40,8 @@ State action;
 Area area{};
 Block const *a{},*b{};
 int previousView=-1;
-std::optional<Exit> returnHost;
+std::optional<Exit> returnHost; // Local choice, waiting for the host.
+std::optional<Exit> returnLocal; // Host chose the other exit instead.
 ExitWatch watch;
 std::atomic<Player*> protectedActor{};
 std::atomic_bool occupied{};
@@ -123,6 +126,11 @@ struct Anchor {
         address=nullptr;
         binding={};
     }
+    std::optional<Point> target() {
+        std::lock_guard guard(lock);
+        if(!binding.shape)return {};
+        return binding.target;
+    }
     void bind(Player& p,Point target) {
         auto const* box=&*p.mBuiltInComponents->mAABBShapeComponent;
         std::lock_guard guard(lock);
@@ -136,6 +144,7 @@ struct Anchor {
     }
 };
 Anchor localAnchor,hostAnchor;
+CoverAir air;
 // Bedrock performs a separate nearest-space push after travel. Ignore only
 // the movement correction at an active cover point. No persistent actor flags.
 LL_STATIC_HOOK(CoverPush,ll::memory::HookPriority::Normal,&::MoveTowardsClosestSpaceSystemImpl::doTick,void,
@@ -213,16 +222,21 @@ void effects(LocalPlayer& p) noexcept {
         }
     }catch(...){}
 }
-void place(Player& p,Point dest,Phase step=Phase::Returning){
+// Translate the position and collision box only. Callers own the velocity.
+void shift(Player& p,Point dest){
     auto const old=p.getFeetPos();
     auto& state=*p.mBuiltInComponents->mStateVectorComponent;
     auto const offset=state.mPos->y-old.y;
     p._setPos({float(dest.x),float(dest.y)+offset,float(dest.z)});
     auto& box=*p.mBuiltInComponents->mAABBShapeComponent->mAABB;
-    auto const shift=boxShift({box.min.x,box.min.y,box.min.z},{box.max.x,box.max.y,box.max.z},dest);
-    Vec3 const delta{float(shift.x),float(shift.y),float(shift.z)};
+    auto const move=boxShift({box.min.x,box.min.y,box.min.z},{box.max.x,box.max.y,box.max.z},dest);
+    Vec3 const delta{float(move.x),float(move.y),float(move.z)};
     box.min+=delta;
     box.max+=delta;
+}
+void place(Player& p,Point dest,Phase step=Phase::Returning){
+    shift(p,dest);
+    auto& state=*p.mBuiltInComponents->mStateVectorComponent;
     *state.mPosDelta=Vec3{};
     // Preserve the three eased entry samples. Once stationary or returning,
     // do not interpolate from the collision-resolved position outside cover.
@@ -233,25 +247,70 @@ void place(Player& p,Point dest,Phase step=Phase::Returning){
     }
     p.setFallDistance(0.f);
 }
-std::optional<Exit> leave(Player& p,Exit preferred){
-    if(!p.isAlive() || p.isSpectator() || p.getVehicle() || !nearby(p))return {};
-    // A block may have appeared at the entry since hiding began.
-    auto free=[&](Point target){
-        auto const origin=p.getFeetPos();
-        auto box=p.getAABB();
-        Vec3 const d{float(target.x)-origin.x,float(target.y)-origin.y,float(target.z)-origin.z};
-        box.min+=d;
-        box.max+=d;
-        box.min.y+=.001f;
-        box.max.y=box.min.y+1.798f;
-        auto& w=p.getDimensionBlockSource();
-        if(!w.hasChunksAt(box,false))return false;
-        std::vector<AABB> shapes;
-        w.fetchAABBs(shapes,box,true);
-        for(auto const& shape:shapes)if(shape.intersects(box))return false;
-        return true;
+bool canLeave(Player& p){
+    return p.isAlive() && !p.isSpectator() && !p.getVehicle() && nearby(p);
+}
+// A block may have appeared at the entry since hiding began.
+bool standingRoom(Player& p,Point target){
+    auto const origin=p.getFeetPos();
+    auto box=p.getAABB();
+    Vec3 const d{float(target.x)-origin.x,float(target.y)-origin.y,float(target.z)-origin.z};
+    box.min+=d;
+    box.max+=d;
+    box.min.y+=.001f;
+    box.max.y=box.min.y+1.798f;
+    auto& w=p.getDimensionBlockSource();
+    if(!w.hasChunksAt(box,false))return false;
+    std::vector<AABB> shapes;
+    w.fetchAABBs(shapes,box,true);
+    for(auto const& shape:shapes)if(shape.intersects(box))return false;
+    return true;
+}
+// Undo only the replayed axes. Live axes keep their interpolation and the
+// player keeps the velocity of this tick.
+bool recover(Player& p,Point target){
+    Point const now=feet(p);
+    if(!standingRoom(p,target))return false;
+    shift(p,target);
+    auto& state=*p.mBuiltInComponents->mStateVectorComponent;
+    auto settle=[&](Vec3& out){
+        if(target.x!=now.x)out.x=state.mPos->x;
+        if(target.y!=now.y)out.y=state.mPos->y;
+        if(target.z!=now.z)out.z=state.mPos->z;
     };
-    auto chosen=chooseExit(area,preferred,free);
+    settle(*state.mPosPrev);
+    if(auto render=p.getEntityContext().tryGetComponent<::RenderPositionComponent>())settle(*render->mValue);
+    if(target.y!=now.y)p.setFallDistance(0.f);
+    return true;
+}
+// Run before a new action can replace the area.
+void afterExit(LocalPlayer& p,int hurtTime){
+    auto const other=std::exchange(returnLocal,{});
+    if(!canLeave(p)){ watch.cancel(); return; }
+    Point const now=feet(p);
+    if(other && watch.live && hurtTime<=watch.hurt){
+        // The host found this exit blocked. Follow it only if the player has
+        // not walked away in the meantime.
+        Point const mine=destination(area,watch.preferred),dest=destination(area,*other);
+        if(std::abs(now.x-mine.x)<.125 && std::abs(now.y-mine.y)<.125 && std::abs(now.z-mine.z)<.125 &&
+           standingRoom(p,dest)){
+            place(p,dest);
+            watch.arm(*other,feet(p),hurtTime);
+            return;
+        }
+    }
+    auto& v=*p.mBuiltInComponents->mStateVectorComponent->mPosDelta;
+    auto const replay=watch.observe(area,now,{v.x,v.y,v.z},hurtTime);
+    if(!replay)return;
+    if(recover(p,replay->target) || recover(p,replay->previous)){
+        if(idleEjection(replay->previous,feet(p),{v.x,v.y,v.z}))v.x=v.z=0.f;
+        watch.placed(feet(p));
+    }
+    else watch.cancel();
+}
+std::optional<Exit> leave(Player& p,Exit preferred){
+    if(!canLeave(p))return {};
+    auto chosen=chooseExit(area,preferred,[&](Point target){return standingRoom(p,target);});
     if(chosen)place(p,destination(area,*chosen));
     return chosen;
 }
@@ -284,9 +343,17 @@ void reset(){
     occupied=false;
     pivot.store({});
     returnHost.reset();
+    returnLocal.reset();
     protectedActor=nullptr;
 }
-bool pending(){return action.doing || returnHost || previousView>=0;}
+bool pending(){return action.doing || returnHost || previousView>=0 || air.changed;}
+void forgetAir(){air={};}
+void settle(ServerPlayer& p){
+    if(!air.changed)return;
+    if(auto c=p.getEntityContext().tryGetComponent<BreathableComponent>())
+        c->mBreathesSolids=air.update(c->mBreathesSolids,false);
+    else air={};
+}
 bool active(){return occupied.load();}
 void local(LocalPlayer& p,bool allowed,bool land,bool sneak,bool held,render::Jumps& pose){
     bool const was=action.doing;
@@ -295,16 +362,17 @@ void local(LocalPlayer& p,bool allowed,bool land,bool sneak,bool held,render::Ju
         auto& w=p.getDimensionBlockSource();
         changed=block(w,area.low)!=a || block(w,area.high)!=b || !nearby(p);
     }
-    bool const damaged=p.mBuiltInMobComponents->mMobHurtTimeComponent->mValue>0;
-    if(!was && watch.remaining){
-        auto& region=p.getDimensionBlockSource();
-        if(watch.stale(feet(p),area,!damaged && block(region,area.low)==a && block(region,area.high)==b))
-            leave(p,watch.preferred);
+    int const hurtTime=p.mBuiltInMobComponents->mMobHurtTimeComponent->mValue;
+    bool const damaged=hurtTime>0;
+    if(!was && (watch.live || returnLocal)){
+        afterExit(p,hurtTime);
+        if(!returnHost && !watch.remaining)watch.cancel();
     }
     if(action.tick(allowed && !returnHost,land,sneak,held,damaged,changed,[&]{return select(p,land);})){
         auto& options=p.mClient.getOptions();
         if(!was){
             watch={};
+            returnLocal.reset();
             previousView=options.getPlayerViewPerspective();
             effects(p);
         }
@@ -329,28 +397,40 @@ void local(LocalPlayer& p,bool allowed,bool land,bool sneak,bool held,render::Ju
         effects(p);
         restore();
         returnHost=leave(p,Exit::Entry);
-        watch.arm(returnHost);
+        watch.arm(returnHost,feet(p),hurtTime);
     }
 }
 void host(ServerPlayer& p){
     if(action.doing && p.isAlive() && !p.isSpectator() && !p.getVehicle() && nearby(p)){
+        if(auto c=p.getEntityContext().tryGetComponent<BreathableComponent>()){
+            using Where=BreathableComponent::BreathableState;
+            bool dry=(c->mBreathableState==Where::InSolids || c->mBreathableState==Where::InAir) &&
+                      !p.isInWater() && !p.isUnderLiquid(SharedTypes::v1_26_20::MaterialType::Lava);
+            c->mBreathesSolids=air.update(c->mBreathesSolids,dry);
+        }else air={};
         protectedActor=&p;
         auto const target=area.position(action.age);
         place(p,target,phase(action.age));
         hostAnchor.bind(p,target);
     }else{
-        if(hostAnchor.address.load())hostAnchor.clear();
-        if(returnHost){
+        auto const held=hostAnchor.target();
+        if(held)hostAnchor.clear();
+        if(returnHost && stillCovered(area,held,feet(p))){
             auto const confirmed=leave(p,*returnHost);
-            if(confirmed)watch.preferred=*confirmed;
-            else watch={};
+            if(!confirmed)watch.cancel();
+            else if(*confirmed!=*returnHost)returnLocal=confirmed;
         }
+        if(returnHost)watch.renew();
         protectedActor=nullptr;
         returnHost.reset();
     }
 }
 void hurt(ll::event::ActorHurtEvent& e){
     if(e.source().mCause==SharedTypes::Legacy::ActorDamageCause::Suffocation &&
-       &e.self()==protectedActor.load())e.damage()=0;
+       &e.self()==protectedActor.load()){
+        // A zero-damage hit still sets hurt time and would end cover. Only
+        // cancel in-wall damage for the host player held inside the blocks.
+        e.cancel();
+    }
 }
 } // namespace parcool::cover

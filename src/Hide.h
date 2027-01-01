@@ -7,6 +7,7 @@
 #include <numeric>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 namespace parcool::cover {
 struct Cell {
@@ -30,6 +31,22 @@ struct Binding {
     }
 };
 enum class Phase { Entering, Settled, Returning };
+// Borrow only the solid-breathing flag, never the water or lava flags.
+struct CoverAir {
+    bool changed{};
+    bool update(bool current,bool hiding) noexcept {
+        if(!hiding)return std::exchange(changed,false)?false:current;
+        if(!current)changed=true;
+        return true;
+    }
+};
+// A block ejection is 0.1 blocks/tick on the horizontal plane, even if
+// the old packet replayed on only one axis. Preserve actual lateral steps.
+inline bool idleEjection(Point previous,Point recovered,Point velocity) noexcept {
+    return std::abs(previous.x-recovered.x)<.0005 &&
+           std::abs(previous.z-recovered.z)<.0005 &&
+           std::abs(velocity.x*velocity.x+velocity.z*velocity.z-.01)<.00001;
+}
 inline Phase phase(int age) noexcept {return age<3?Phase::Entering:Phase::Settled;}
 inline bool inReach(Point a, Point b) {
     double dx=a.x-b.x,dy=a.y-b.y,dz=a.z-b.z;
@@ -121,35 +138,71 @@ inline double cameraShift(Cell lo,Cell hi,Point eye,Point forward) noexcept {
 inline Point boxShift(Point low,Point high,Point dest) noexcept {
     return {dest.x-std::midpoint(low.x,high.x),dest.y-low.y,dest.z-std::midpoint(low.z,high.z)};
 }
-// One old host sample can arrive after the release tick. Only correct a
-// return to the occupied point, never hold the player at the exit.
+// One old host sample can arrive after the release tick, on one axis or all of
+// them, while the player already walks away. Compare consecutive local samples
+// so live movement on the other axes survives the correction.
 struct ExitWatch {
+    static constexpr unsigned window=4;
+    struct Recovery { Point target{},previous{}; };
     unsigned remaining{};
+    bool live{};
     Exit preferred{};
-    void arm(std::optional<Exit> exit) noexcept {
-        remaining=exit ? 4u : 0u;
+    Point last{};
+    int hurt{};
+
+    void arm(std::optional<Exit> exit,Point at={},int hurtTime=0) noexcept {
+        live=exit.has_value();
+        remaining=live ? window : 0u;
+        last=at;
+        hurt=hurtTime;
         if(exit)preferred=*exit;
     }
-    bool stale(Point pos,Area const& area,bool valid) noexcept {
-        if(!remaining)return false;
-        if(!valid){remaining=0;return false;}
+    void cancel() noexcept { live=false; remaining=0; }
+    // The host can leave cover later than the client. Give its own exit the
+    // same four ticks, unless a hit or teleport already ended the watch.
+    void renew() noexcept { if(live)remaining=window; }
+    void placed(Point at) noexcept { last=at; }
+
+    // Call once per local tick after the original movement. The result still
+    // needs a collision check. Velocity belongs to the caller and is unchanged.
+    std::optional<Recovery> observe(Area const& area,Point now,Point velocity,int hurtTime) noexcept {
+        if(!live)return {};
+        Point const before=std::exchange(last,now);
+        bool const hit=hurtTime>std::exchange(hurt,hurtTime);
+        double const from[]{before.x,before.y,before.z},to[]{now.x,now.y,now.z};
+        double const center[]{area.center.x,area.center.y,area.center.z};
+        double const speed[]{velocity.x,velocity.y,velocity.z};
+        bool replayed[3]{},far=false;
+        for(int i=0;i<3;++i){
+            double const step=to[i]-from[i];
+            if(hit || !(std::abs(step)<=2.5)){ cancel(); return {}; }
+            // Walking leaves about half of each step as velocity. A replayed
+            // coordinate moves without any matching velocity.
+            bool const ordinary=step*speed[i]>0 && std::abs(speed[i])>=.25*std::abs(step);
+            replayed[i]=std::abs(to[i]-center[i])<.005 && !ordinary;
+            far=far || (!replayed[i] && std::abs(step)>.75);
+        }
+        // More than a normal step on a live axis is a teleport.
+        if(far){ cancel(); return {}; }
+        auto jumped=[&](int i,double least){return replayed[i] && std::abs(to[i]-from[i])>least;};
+        // Landing also stops Y at a block top. Only a whole block of drop
+        // from the roof can be a replay by itself.
+        bool const rewound=jumped(0,.125) || jumped(2,.125) || (preferred==Exit::Roof && jumped(1,.9));
+        if(!remaining)return {};
         --remaining;
-        // The integrated client can replay just the blocked axis. Require
-        // every other coordinate to still match the release or cover sample.
-        auto const exit=destination(area,preferred);
-        bool rewound=false;
-        auto axis=[&](double now,double center,double dest){
-            if(std::abs(now-dest)<.005)return true;
-            if(!(std::abs(now-center)<.005))return false;
-            rewound=rewound || std::abs(now-dest)>.125;
-            return true;
-        };
-        if(!axis(pos.x,area.center.x,exit.x) || !axis(pos.y,area.center.y,exit.y) ||
-           !axis(pos.z,area.center.z,exit.z) || !rewound)return false;
+        if(!rewound)return {};
         remaining=0;
-        return true;
+        return Recovery{{replayed[0]?before.x:now.x,replayed[1]?before.y:now.y,replayed[2]?before.z:now.z},before};
     }
 };
+// A late host may already have accepted the client's exit and later steps.
+// Only move it while it still stands at its own anchor or inside the blocks.
+inline bool stillCovered(Area const& area,std::optional<Point> anchor,Point feet) noexcept {
+    if(anchor && std::abs(feet.x-anchor->x)<.125 && std::abs(feet.y-anchor->y)<.125 &&
+       std::abs(feet.z-anchor->z)<.125)return true;
+    return feet.x>area.low.x && feet.x<area.high.x+1. && feet.z>area.low.z && feet.z<area.high.z+1. &&
+           feet.y>area.low.y-.125 && feet.y<area.high.y+1.-.01;
+}
 inline void reserveMovement(Input& input) noexcept {
     input.enabled=false;
     input.fastMove=input.forward=input.sprinting=false;
