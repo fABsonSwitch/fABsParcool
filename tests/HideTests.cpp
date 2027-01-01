@@ -1,4 +1,5 @@
 #include "../src/Hide.h"
+#include "../src/Dodge.h"
 #include "../src/PoseJumps.h"
 #include "../build/pose/PoseData.h"
 #include <cstdio>
@@ -7,6 +8,46 @@ using namespace parcool::cover;
 static int checks;
 #define CHECK(...) do { if(!(__VA_ARGS__)){std::printf("failure line %d\n",__LINE__);std::exit(1);}++checks;}while(false)
 int main(){
+    for(bool tall:{false,true}){
+        Area const area{{-2,64,8},{tall?-2:-1,tall?65:64,8},
+                        {-1.5,64,7.6},{tall?-1.5:-1.,64,8.5},tall,0};
+        for(int local=0;local<4;++local)for(int host=0;host<4;++host){
+            auto permitted=[&](Point p,int mask){
+                if(p.y==64){
+                    CHECK(p.x==area.start.x && p.z==area.start.z);
+                    return (mask&1)!=0;
+                }
+                CHECK(p.y==(tall?66:65) && p.x==area.center.x && p.z==area.center.z);
+                return (mask&2)!=0;
+            };
+            auto chosen=chooseExit(area,Exit::Entry,[&](Point p){return permitted(p,local);});
+            CHECK(bool(chosen)==(local!=0));
+            if(!chosen)continue;
+            CHECK(*chosen==((local&1)?Exit::Entry:Exit::Roof));
+            auto confirmed=chooseExit(area,*chosen,[&](Point p){return permitted(p,host);});
+            CHECK(bool(confirmed)==(host!=0));
+            if(confirmed)CHECK(*confirmed==(host==3?*chosen:host==1?Exit::Entry:Exit::Roof));
+        }
+    }
+    // A latched dodge otherwise keeps moving for up to 12 ticks after key-up.
+    for(int age=0;age<parcool::Dodge::duration;++age){
+        parcool::Dodge dodge;
+        parcool::Input in;
+        parcool::Motion motion;
+        in.onGround=true;
+        auto tick=[&](bool held){dodge.step(in,motion,held,1,0,0,.1f);};
+        for(int i=0;i<3;++i)tick(false);
+        tick(true);
+        for(int i=0;i<age;++i)tick(false);
+        CHECK(dodge.doing);
+        int const before=motion.stamina;
+        in.fastMove=in.forward=in.sprinting=true;
+        reserveMovement(in);
+        tick(false);
+        motion.stepLocomotion(in);
+        CHECK(!dodge.doing && !dodge.protects(false) && dodge.x==0 && dodge.z==0);
+        CHECK(!in.enabled && !motion.running && motion.stamina==before);
+    }
     // A dive landing cannot be retried. The very tick that clears exhaustion
     // must see the new value even though locomotion is evaluated later.
     for(bool worn:{false,true})for(bool boots:{false,true})for(bool ground:{false,true})

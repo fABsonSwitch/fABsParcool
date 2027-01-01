@@ -34,7 +34,7 @@ State action;
 Area area{};
 Block const *a{},*b{};
 int previousView=-1;
-bool returnHost{};
+std::optional<Exit> returnHost;
 std::atomic<Player*> protectedActor{};
 std::atomic_bool occupied{};
 struct Anchor {
@@ -151,8 +151,8 @@ void place(Player& p,Point dest,Phase step=Phase::Returning){
     }
     p.setFallDistance(0.f);
 }
-void leave(Player& p){
-    if(!p.isAlive() || p.getVehicle() || !nearby(p))return;
+std::optional<Exit> leave(Player& p,Exit preferred){
+    if(!p.isAlive() || p.isSpectator() || p.getVehicle() || !nearby(p))return {};
     // A block may have appeared at the entry since hiding began.
     auto free=[&](Point target){
         auto const origin=p.getFeetPos();
@@ -169,12 +169,9 @@ void leave(Player& p){
         for(auto const& shape:shapes)if(shape.intersects(box))return false;
         return true;
     };
-    if(free(area.start))place(p,area.start);
-    else{
-        Point roof=area.center;
-        roof.y=area.high.y+1.;
-        if(free(roof))place(p,roof);
-    }
+    auto chosen=chooseExit(area,preferred,free);
+    if(chosen)place(p,destination(area,*chosen));
+    return chosen;
 }
 void restore(){
     if(previousView<0)return;
@@ -196,7 +193,7 @@ void reset(){
     restore();
     action={};
     occupied=false;
-    returnHost=false;
+    returnHost.reset();
     protectedActor=nullptr;
 }
 bool pending(){return action.doing || returnHost || previousView>=0;}
@@ -226,10 +223,9 @@ void local(LocalPlayer& p,bool allowed,bool land,bool sneak,bool held,render::Ju
     }else if(was){
         localAnchor.clear();
         occupied=false;
-        returnHost=true;
         effects(p);
         restore();
-        leave(p);
+        returnHost=leave(p,Exit::Entry);
     }
 }
 void host(ServerPlayer& p){
@@ -240,9 +236,9 @@ void host(ServerPlayer& p){
         hostAnchor.bind(p,target);
     }else{
         if(hostAnchor.address.load())hostAnchor.clear();
-        if(returnHost)leave(p);
+        if(returnHost)leave(p,*returnHost);
         protectedActor=nullptr;
-        returnHost=false;
+        returnHost.reset();
     }
 }
 void hurt(ll::event::ActorHurtEvent& e){

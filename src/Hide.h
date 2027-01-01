@@ -45,6 +45,26 @@ struct Area {
         return {std::lerp(start.x,center.x,w),std::lerp(start.y,center.y,w),std::lerp(start.z,center.z,w)};
     }
 };
+// The Java position marker returns to the entry on the first non-hiding tick.
+// Retain the client's choice for the integrated host, but never move to a
+// destination the host can no longer validate.
+enum class Exit { Entry, Roof };
+inline void reserveMovement(Input& input) noexcept {
+    input.enabled=false;
+    input.fastMove=input.forward=input.sprinting=false;
+    input.runBlocked=true;
+}
+inline Point destination(Area const& area,Exit exit) noexcept {
+    if(exit==Exit::Entry)return area.start;
+    return {area.center.x,area.high.y+1.,area.center.z};
+}
+template<class Free>
+std::optional<Exit> chooseExit(Area const& area,Exit preferred,Free&& free){
+    if(free(destination(area,preferred)))return preferred;
+    Exit const other=preferred==Exit::Entry?Exit::Roof:Exit::Entry;
+    if(free(destination(area,other)))return other;
+    return {};
+}
 inline bool supported(std::string_view name){
     return name=="minecraft:hay_block" || name=="minecraft:leaves" || name=="minecraft:leaves2" ||
         (name.starts_with("minecraft:") && name.ends_with("_leaves"));

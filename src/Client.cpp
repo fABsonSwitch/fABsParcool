@@ -9,6 +9,7 @@
 #include "HorizontalWall.h"
 #include "Dive.h"
 #include "HideAdapter.h"
+#include "Hide.h"
 #include "LedgeAdapter.h"
 #include "BarAdapter.h"
 #include "GrappleAdapter.h"
@@ -345,9 +346,11 @@ void local(LocalPlayer& p) {
         cover::local(p,hideEligible,diveLanding,shift,downCrawl,jumps);
         bool const inCover=wasHiding || jumps.hiding;
         if(inCover){
+            // Cover already placed the player. End ongoing actions as well as
+            // blocking new presses so a latched dodge cannot overwrite the
+            // return velocity on either side of the integrated simulation.
+            cover::reserveMovement(input);
             shift=jump=downCrawl=downDodge=false;
-            input.fastMove=input.forward=input.sprinting=false;
-            input.runBlocked=true;
             wantJump=0;
         }
         input.runBlocked=input.runBlocked || crawl::doing() || dodgeState.doing || dive.doing || wasOnLedge;
