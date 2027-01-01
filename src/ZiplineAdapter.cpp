@@ -66,15 +66,15 @@ HookProbe readHook(BlockSource& region,Cell c) {
     if(!states.contains("minecraft:block_face",Tag::Type::String))return probeHook(c,name,{});
     return probeHook(c,name,states.at("minecraft:block_face").get_ref<std::string const&>());
 }
-bool powered(ServerPlayer& p,Cell c,Cell face) {
+std::optional<bool> powered(ServerPlayer& p,Cell c,Cell face) {
     // Only the supporting block supplies a signal to the Java hook.
     for(int i=0;i<3;++i)c[i]-=face[i];
     auto& region=p.getDimensionBlockSource();
-    if(!loaded(region,c))return false;
+    if(!loaded(region,c))return {};
     auto pos=position(c);
     if(region.getBlock(pos).getTypeName()=="minecraft:redstone_block")return true;
     auto const& circuit=p.getDimension().mCircuitSystem.get();
-    if(!circuit || circuit->mLockGraph)return false;
+    if(!circuit || circuit->mLockGraph)return {};
     auto const& nodes=circuit->mSceneGraph->mAllComponents;
     auto it=nodes.find(pos);
     return it!=nodes.end() && it->second && it->second->getStrength()>0;
@@ -271,18 +271,19 @@ void hostTick(ServerPlayer& p,bool enabled) {
         bool changed=false;
         for(std::size_t n=0;n<budget;++n) {
             auto& l=graph.lines[cursor++%graph.lines.size()];
-            bool signal=false,both=true;
+            Supply supply;
             for(Cell c:{l.first,l.second}) {
-                if(!loaded(region,c)){both=false;continue;}
+                if(!loaded(region,c)){supply.sample({});continue;}
                 auto probe=readHook(region,c);
                 if(probe.detached(c==l.first?l.firstNormal:l.secondNormal)) {
                     detach(p,c);
                     return;
                 }
-                if(probe.face==Cell{}){both=false;continue;}
-                signal=signal || powered(p,c,probe.face);
+                if(probe.face==Cell{}){supply.sample({});continue;}
+                if(!supply.live)supply.sample(powered(p,c,probe.face));
             }
-            if((both || signal) && l.powered!=signal){l.powered=signal;changed=true;}
+            auto signal=supply.resolve(l.powered);
+            if(l.powered!=signal){l.powered=signal;changed=true;}
         }
         if(changed)publish(p);
     }catch(std::exception const& e) {

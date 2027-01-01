@@ -6,6 +6,17 @@
 namespace parcool::zipline {
 using Cell = std::array<int,3>;
 
+// A missing sample (chunk boundary or circuit graph update) cannot prove
+// power was lost. A positive reading at either endpoint is sufficient.
+struct Supply {
+    bool known=true,live=false;
+    void sample(std::optional<bool> value){
+        known=known && value.has_value();
+        live=live || value.value_or(false);
+    }
+    bool resolve(bool prior) const {return live || (!known && prior);}
+};
+
 struct Hook {
     Cell cell{};
     // Zero for wood, outward placement normal for iron.

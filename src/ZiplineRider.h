@@ -3,6 +3,7 @@
 
 namespace parcool::zipline {
 struct Rider {
+    struct Dust { Point position,velocity; };
     struct Frame {
         Point feet{},velocity{},look{};
         double width{.6},height{1.8},gravity{.08},speedRatio{1.};
@@ -15,6 +16,16 @@ struct Rider {
     bool collided{},powered{};
     Point axis{};
     float angle{};
+    float slope{};
+
+    // RideZipline samples the last tick's hand position, before the new
+    // movement step. Displacement is current minus previous in Bedrock.
+    std::optional<Dust> dust(Point feet,Point delta,double standingHeight) const {
+        if(!powered || !endpoints)return {};
+        Point origin=add(feet,scale(delta,-1.));
+        origin[1]+=1.1*standingHeight;
+        return Dust{origin,{.5*delta[0], .25+.5*std::hypot(delta[0],delta[2])*slope, .5*delta[2]}};
+    }
 
     void stop(bool hit=false) {
         if(endpoints){idle=0;collided=hit;}
@@ -54,10 +65,11 @@ struct Rider {
         Point input=add(scale(f.look,f.forward),scale(Point{f.look[2],0.,-f.look[0]},f.left));
         double len=grapple::length(input);
         if(len>1.e-4)input=scale(input,1./len);else input={};
+        slope=active->shape.slope(motion.t);
         auto goal=motion.advance(active->shape,f.look,input,powered,f.fluid,f.gravity,f.speedRatio);
         goal[1]-=1.1*f.height;
         if(!std::isfinite(dot(goal,goal))){stop();return {};}
-        double incline=active->shape.slope(motion.t);
+        double incline=slope;
         double a=motion.acceleration/std::sqrt(1.+incline*incline);
         angle=float(std::lerp(double(angle),std::atan2(-a,f.gravity+a*incline),.1));
         return goal;

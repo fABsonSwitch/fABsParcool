@@ -5,6 +5,12 @@
 
 using namespace parcool::zipline;
 int main() {
+    for(int a=-1;a<=1;++a)for(int b=-1;b<=1;++b)for(bool was:{false,true}){
+        Supply supply;
+        for(int x:{a,b})supply.sample(x<0?std::nullopt:std::optional<bool>(x==1));
+        bool expected=a==1 || b==1 || ((a==-1 || b==-1) && was);
+        assert(supply.resolve(was)==expected);
+    }
     Connections graph;
     Hook a{{0,80,0}}, b{{16,80,0}};
     auto shape=Shape::create(a.point(),b.point(),Tension::Standard);
@@ -21,14 +27,30 @@ int main() {
     auto first=r.tick(graph,f);
     assert(first && std::abs((*first)[0]-8.745)<1.e-5 && std::abs((*first)[1]-f.feet[1])<1.e-5);
     assert(std::abs(r.motion.speed-.245)<1.e-6);
+    assert(!r.dust(f.feet,{},f.height));
     f.forward=.2f;
     f.fluid=true;
     f.speedRatio=1.5;
     line.powered=true;
     assert(r.tick(graph,f) && r.powered);
     assert(std::abs(r.motion.speed-(.245*.8+.04+.015))<1.e-6);
+    for(int i=-12;i<=12;++i){
+        r.slope=float(i)/8;
+        for(double sign:{-1.,1.}){
+            auto d=r.dust({4,6,8},{.3*sign,-.25,-.4*sign},1.8);
+            assert(d && std::abs(d->position[0]-(4-.3*sign))<1.e-8 &&
+                   std::abs(d->position[1]-8.23)<1.e-8 &&
+                   std::abs(d->position[2]-(8+.4*sign))<1.e-8);
+            assert(std::abs(d->velocity[0]-.15*sign)<1.e-8 &&
+                   std::abs(d->velocity[1]-(.25+.25*r.slope))<1.e-8 &&
+                   std::abs(d->velocity[2]+.2*sign)<1.e-8);
+        }
+    }
+    r.slope=0;
+    assert(r.dust(f.feet,{},f.height)->velocity[1]==.25);
     f.jumpPressed=f.jump=true;
     assert(!r.tick(graph,f) && !r.endpoints);
+    assert(!r.dust(f.feet,{},f.height));
     f.jumpPressed=false;
     for(int i=0;i<5;++i)assert(!r.tick(graph,f));
     assert(r.tick(graph,f));

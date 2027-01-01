@@ -56,6 +56,7 @@
 #include "mc/world/attribute/MutableAttributeWithContext.h"
 #include "mc/world/attribute/SharedAttributes.h"
 #include "mc/world/level/Level.h"
+#include "mc/comprehensive/ParticleType.h"
 #include "mc/world/effect/MobEffectInstance.h"
 #include <Windows.h>
 #include <algorithm>
@@ -303,6 +304,7 @@ void local(LocalPlayer& p) {
     auto dimension=int(p.getDimensionId());
     Motion state;
     render::Jumps jumps;
+    std::optional<zipline::Rider::Dust> cableDust;
     {
         std::lock_guard lock(simulation);
         auto owner=localWorld?id:0;
@@ -533,6 +535,9 @@ void local(LocalPlayer& p) {
                 host.ledgePoint=cablePoint;
                 host.zipline=true;
                 host.powered=rider.powered;
+                cableDust=rider.dust({feet.x,feet.y,feet.z},
+                    {vector.mPos->x-vector.mPosPrev->x,vector.mPos->y-vector.mPosPrev->y,
+                     vector.mPos->z-vector.mPosPrev->z},1.8);
                 jumps.riding=true;
                 jumps.cableAxis=rider.axis;
                 jumps.rideAngle=rider.angle;
@@ -610,6 +615,11 @@ void local(LocalPlayer& p) {
         }
         host.bonus=motion.speedBonus();
         state=motion;
+    }
+    if(cableDust){
+        auto asVec=[](zipline::Point const& a){return ::Vec3{float(a[0]),float(a[1]),float(a[2])};};
+        p.getLevel().addParticle(::ParticleType::RedDust,asVec(cableDust->position),
+                                 asVec(cableDust->velocity),0,nullptr,false);
     }
     if(localWorld && (clientSpeed || state.speedBonus()>0 || state.boots))
         clientSpeed=speed(p,state.speedBonus(),state.boots);
