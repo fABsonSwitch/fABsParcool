@@ -45,6 +45,20 @@ struct CoverAir {
 inline bool ejectionSpeed(Point velocity) noexcept {
     return std::abs(velocity.x*velocity.x+velocity.z*velocity.z-.01)<.00001;
 }
+// Bedrock can replay the covered axis and discard the previous tick's
+// velocity on the other axis. Repair only a measured loss of momentum.
+struct Stride {
+    double distance{}, speed{};
+    struct Result { double distance, speed; };
+    std::optional<Result> resume(double observed,double intended) const noexcept {
+        if(!(std::abs(distance)>.005 && std::abs(intended)<=.35 &&
+             std::abs(observed+speed-intended)<.001 && observed*intended>0 &&
+             std::abs(speed)>.002))return {};
+        auto const drag=speed/distance;
+        if(!(drag>0 && drag<=1))return {};
+        return Result{intended,intended*drag};
+    }
+};
 inline bool idleEjection(Point previous,Point recovered,Point velocity) noexcept {
     return std::abs(previous.x-recovered.x)<.0005 &&
            std::abs(previous.z-recovered.z)<.0005 &&

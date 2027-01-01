@@ -9,6 +9,18 @@ static int checks;
 #define CHECK(...) do { if(!(__VA_ARGS__)){std::printf("failure line %d\n",__LINE__);std::exit(1);}++checks;}while(false)
 int main(){
     {
+        Stride const previous{-.098,-.053508};
+        auto const next=previous.resume(-.098,-.151508);
+        CHECK(next && std::abs(next->speed+.082723368)<.00001);
+        CHECK(next->distance==-.151508);
+        CHECK(!previous.resume(-.151508,-.151508));
+        CHECK(!previous.resume(.098,-.151508));
+        CHECK(!previous.resume(0.,-.053508));
+        CHECK(!Stride{}.resume(0.,0.));
+        CHECK(!Stride{.005,.1}.resume(.098,.198));
+        CHECK(!Stride{.098,-.053508}.resume(-.098,-.151508));
+    }
+    {
         CoverAir air;
         CHECK(!air.update(false,false));
         CHECK(air.update(false,true));
@@ -282,7 +294,7 @@ int main(){
         CHECK(!r->upright && (r->low==sorted[i] || r->high==sorted[i]));
         CHECK(r->yaw==(sorted[i].x?(x>0?-90.f:90.f):(z>0?0.f:180.f)));
     }
-    auto tall=[](Cell c){return c==center || c==center.above()?hay:air;};
+    auto tall=[=](Cell c){return c==center || c==center.above()?hay:air;};
     auto r=find(center,{.5,0,-.5},{1.,0,1.},.6,1.5,tall);
     CHECK(r && r->upright && r->yaw==0 && r->center.z==.5);
     CHECK(std::abs(r->position(0).z+.5-2./9)<1.e-6);
@@ -293,7 +305,7 @@ int main(){
     CHECK(find(center.above(),feet,{},.6,1.5,tall));
     CHECK(!find(center.above(),{.5,.21,.5},{},.6,1.5,tall));
     CHECK(!find(center,feet,{},.6,1.5,[](Cell){return hay;}));
-    CHECK(!find(center,feet,{},.6,1.5,[](Cell c){return c==center?oak:c.y==1?hay:air;}));
+    CHECK(!find(center,feet,{},.6,1.5,[=](Cell c){return c==center?oak:c.y==1?hay:air;}));
     for(bool diving:{false,true})for(int stop:{0,1,5,6,7,9,10,11}){
         State s;
         int calls=0;

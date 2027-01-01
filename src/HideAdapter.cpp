@@ -43,6 +43,9 @@ int previousView=-1;
 std::optional<Exit> returnHost; // Local choice, waiting for the host.
 std::optional<Exit> returnLocal; // Host chose the other exit instead.
 ExitWatch watch;
+Stride priorX,priorZ;
+std::atomic<AABBShapeComponent const*> exiting{};
+std::atomic<Point> intended{};
 std::atomic<Player*> protectedActor{};
 std::atomic_bool occupied{};
 struct Pivot { Actor const* owner{}; Cell low{},high{}; std::uint64_t solids{}; };
@@ -300,8 +303,28 @@ void afterExit(LocalPlayer& p,int hurtTime){
         }
     }
     auto& v=*p.mBuiltInComponents->mStateVectorComponent->mPosDelta;
+    auto const last=watch.last;
     auto const replay=watch.observe(area,now,{v.x,v.y,v.z},hurtTime);
-    if(!replay)return;
+    if(!replay){
+        priorX={now.x-last.x,v.x};
+        priorZ={now.z-last.z,v.z};
+        return;
+    }
+    if(ejectionSpeed({v.x,v.y,v.z}) && std::abs(now.y-replay->previous.y)<.005){
+        auto const travel=intended.load();
+        auto const prior=replay->previous;
+        auto dest=replay->target;
+        auto const x=priorX.resume(dest.x-prior.x,travel.x);
+        auto const z=priorZ.resume(dest.z-prior.z,travel.z);
+        if(x)dest.x=prior.x+x->distance;
+        if(z)dest.z=prior.z+z->distance;
+        if((x || z) && recover(p,dest)){
+            v.x=x?float(x->speed):0.f;
+            v.z=z?float(z->speed):0.f;
+            watch.placed(feet(p));
+            return;
+        }
+    }
     if(recover(p,replay->target) || recover(p,replay->previous)){
         if(idleEjection(replay->previous,feet(p),{v.x,v.y,v.z}))v.x=v.z=0.f;
         watch.placed(feet(p));
@@ -332,9 +355,14 @@ bool stopScan(){return Scan::unhook();}
 bool startCandidate(){return Candidate::hook()>=0;}
 bool stopCandidate(){return Candidate::unhook();}
 bool anchored(AABBShapeComponent const& shape,StateVectorComponent const& motion) noexcept {
+    if(exiting.load(std::memory_order_relaxed)==&shape){
+        auto const& v=*motion.mPosDelta;
+        intended.store({v.x,v.y,v.z});
+    }
     return localAnchor.owns(shape,motion) || hostAnchor.owns(shape,motion);
 }
 void reset(){
+    exiting=nullptr;
     localAnchor.clear();
     hostAnchor.clear();
     restore();
@@ -399,6 +427,11 @@ void local(LocalPlayer& p,bool allowed,bool land,bool sneak,bool held,render::Ju
         returnHost=leave(p,Exit::Entry);
         watch.arm(returnHost,feet(p),hurtTime);
     }
+    if(!action.doing && watch.live && watch.remaining){
+        if(was)priorX=priorZ={};
+        intended.store({});
+        exiting=&*p.mBuiltInComponents->mAABBShapeComponent;
+    }else if(exiting.load())exiting=nullptr;
 }
 void host(ServerPlayer& p){
     if(action.doing && p.isAlive() && !p.isSpectator() && !p.getVehicle() && nearby(p)){
