@@ -19,6 +19,19 @@ int main(){
         CHECK(idleEjection({},{},{.07071,-.0784,.07071}));
         CHECK(!idleEjection({},{.04,0,0},{.1,0,0}));
         CHECK(!idleEjection({},{},{.06,0,0}));
+        Area side{{612,146,-3518},{612,147,-3518},{612.3,146,-3516.369},{612.5,146,-3517.5},true,180};
+        for (double offset:{-.2,-.07,.07,.2}) {
+            side.start.x=side.center.x+offset;
+            ExitWatch check;
+            check.arm(Exit::Entry,side.start);
+            Point const push{-std::copysign(.07071,offset),-.0784,.07071};
+            auto const recovered=check.observe(side,side.center,push,0);
+            CHECK(recovered && recovered->target.x==side.start.x &&
+                  recovered->target.z==side.start.z && idleEjection(recovered->previous,recovered->target,push));
+            check.arm(Exit::Entry,side.start);
+            auto const step=check.observe(side,{side.start.x+.1,146,side.center.z},{.1,0,0},0);
+            CHECK(step && step->target.x==side.start.x+.1 && step->target.z==side.start.z);
+        }
     }
     {
         Area area{{612,146,-3518},{612,147,-3518},{612.567,146,-3516.369},

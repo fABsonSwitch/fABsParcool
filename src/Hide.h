@@ -42,10 +42,13 @@ struct CoverAir {
 };
 // A block ejection is 0.1 blocks/tick on the horizontal plane, even if
 // the old packet replayed on only one axis. Preserve actual lateral steps.
+inline bool ejectionSpeed(Point velocity) noexcept {
+    return std::abs(velocity.x*velocity.x+velocity.z*velocity.z-.01)<.00001;
+}
 inline bool idleEjection(Point previous,Point recovered,Point velocity) noexcept {
     return std::abs(previous.x-recovered.x)<.0005 &&
            std::abs(previous.z-recovered.z)<.0005 &&
-           std::abs(velocity.x*velocity.x+velocity.z*velocity.z-.01)<.00001;
+           ejectionSpeed(velocity);
 }
 inline Phase phase(int age) noexcept {return age<3?Phase::Entering:Phase::Settled;}
 inline bool inReach(Point a, Point b) {
@@ -171,7 +174,12 @@ struct ExitWatch {
         bool const hit=hurtTime>std::exchange(hurt,hurtTime);
         double const from[]{before.x,before.y,before.z},to[]{now.x,now.y,now.z};
         double const center[]{area.center.x,area.center.y,area.center.z};
-        double const speed[]{velocity.x,velocity.y,velocity.z};
+        // When the old sample lands exactly on the cover centre, Bedrock's
+        // ejection impulse can look like a short walk on one axis. Keep the
+        // normal velocity test on partial replays and genuine lateral steps.
+        bool const pushed=ejectionSpeed(velocity) && std::abs(now.x-area.center.x)<.005 &&
+                          std::abs(now.z-area.center.z)<.005;
+        double const speed[]{pushed?0.:velocity.x,velocity.y,pushed?0.:velocity.z};
         bool replayed[3]{},far=false;
         for(int i=0;i<3;++i){
             double const step=to[i]-from[i];
