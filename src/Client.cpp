@@ -276,6 +276,7 @@ void local(LocalPlayer& p) {
     input.fastMove=cfg.fastMove && held==cfg.fastMove;
     float forward{},left{};
     bool shift{},jump{},downCrawl=cfg.crawlBinding(full) && crawlHeld==cfg.crawlBinding(full);
+    DodgeDirection dodgeDirection{};
     bool forwardDown{},backwardDown{},downDodge=cfg.dodgeBinding(full) && dodgeHeld==cfg.dodgeBinding(full);
     bool downGrab=cfg.hangKey && hangHeld==cfg.hangKey;
     if(auto move=p.getEntityContext().tryGetComponent<::MoveInputComponent>()){
@@ -288,6 +289,9 @@ void local(LocalPlayer& p) {
         input.forward=forward>0;
         forwardDown=down(F::Up) || down(F::UpLeft) || down(F::UpRight);
         backwardDown=down(F::Down) || down(F::DownLeft) || down(F::DownRight);
+        dodgeDirection=DodgeDirection::sample(forwardDown,backwardDown,
+            down(F::Left) || down(F::UpLeft) || down(F::DownLeft),
+            down(F::Right) || down(F::UpRight) || down(F::DownRight),forward,left);
     }
     input.sprinting=p.isSprinting();
     input.slowed=p.isSneaking();
@@ -569,7 +573,7 @@ void local(LocalPlayer& p) {
         }
         slide.step(input,motion,crawl::doing(),crawl::requestSlide(),p.getRotation().y,
                    velocity,cfg.slide && has(Skill::Slide));
-        dodgeState.step(input,motion,downDodge,forward,left,p.getRotation().y,velocity,
+        dodgeState.step(input,motion,downDodge,dodgeDirection.forward,dodgeDirection.left,p.getRotation().y,velocity,
                         cfg.dodge && has(Skill::Dodge) && !crawl::doing() && !impulse.active && !onLedge,battle);
         dodge::local(p,dodgeState);
         auto landing=fall::local(id,input,motion,downDodge,cfg.breakfall && has(Skill::Breakfall),

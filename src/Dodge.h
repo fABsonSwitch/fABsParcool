@@ -7,6 +7,19 @@
 
 namespace parcool {
 
+struct DodgeDirection {
+    float forward{}, left{};
+
+    // Dodge.canStart samples discrete logical keys, including cancellation.
+    // Only fall back to Bedrock's movement vector for analogue-only input.
+    static constexpr DodgeDirection sample(bool up, bool down, bool l, bool r,
+                                           float moveForward, float moveLeft) noexcept {
+        if (up || down || l || r)
+            return {float(int(up) - int(down)), float(int(l) - int(r))};
+        return {moveForward, moveLeft};
+    }
+};
+
 // ParCool 4.0.2.0, action 23. Sample the same key as Breakfall but trigger
 // only on its rising edge. Direction and speed are latched at the start.
 class Dodge {

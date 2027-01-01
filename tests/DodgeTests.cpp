@@ -53,6 +53,26 @@ void directions() {
     CHECK(turn.action.x == x && turn.action.z == z && turn.action.startedYaw == 90.f);
 }
 
+void logicalKeys() {
+    for (int flags=0; flags<16; ++flags) {
+        bool const up=flags&1, down=flags&2, l=flags&4, r=flags&8;
+        for (float moveForward : {0.f, .75f, -.75f}) for (float moveLeft : {0.f, .25f, -.25f}) {
+            auto const input=DodgeDirection::sample(up,down,l,r,moveForward,moveLeft);
+            float const f=flags ? float(up-down) : moveForward;
+            float const side=flags ? float(l-r) : moveLeft;
+            CHECK(input.forward==f && input.left==side);
+            Trial t;
+            t.tick(true,input.forward,input.left);
+            CHECK(t.action.started==(f!=0 || side!=0));
+            CHECK(t.motion.stamina==(t.action.started ? 1950 : 2000));
+            if (t.action.started) {
+                using enum Dodge::Animation;
+                CHECK(t.action.animation==(f>0 ? Front : f<0 ? Back : side>0 ? Left : Right));
+            }
+        }
+    }
+}
+
 void durationAndCost() {
     Trial t;
     for (int n = 0; n < 12; ++n) {
@@ -137,6 +157,7 @@ void edges() {
 
 int main() {
     directions();
+    logicalKeys();
     durationAndCost();
     gates();
     edges();
