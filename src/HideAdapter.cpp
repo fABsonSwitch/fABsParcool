@@ -18,6 +18,9 @@
 #include "mc/entity/components/MobHurtTimeComponent.h"
 #include "mc/server/ServerPlayer.h"
 #include "mc/world/actor/ActorSoundIdentifier.h"
+#include "mc/world/actor/ActorType.h"
+#include "mc/world/actor/ai/goal/target/NearestAttackableTargetGoal.h"
+#include "mc/world/item/ItemStack.h"
 #include "mc/world/level/BlockSource.h"
 #include "mc/world/level/Level.h"
 #include "mc/world/level/block/Block.h"
@@ -37,6 +40,62 @@ int previousView=-1;
 std::optional<Exit> returnHost;
 std::atomic<Player*> protectedActor{};
 std::atomic_bool occupied{};
+thread_local TargetGoal const* scanning{};
+struct ScanScope {
+    TargetGoal const* outer=scanning;
+    explicit ScanScope(TargetGoal const* goal){scanning=goal;}
+    ~ScanScope(){scanning=outer;}
+};
+
+bool matchesHead(ActorType type,ItemStack const& helmet){
+    if(helmet.isNull())return false;
+    auto const& name=helmet.getTypeName();
+    switch(type){
+        case ActorType::Skeleton:return name=="minecraft:skeleton_skull";
+        case ActorType::Zombie:return name=="minecraft:zombie_head";
+        case ActorType::Creeper:return name=="minecraft:creeper_head";
+        case ActorType::Piglin:case ActorType::PiglinBrute:return name=="minecraft:piglin_head";
+        default:return false;
+    }
+}
+bool withinSight(Mob const& observer,Player const& hidden,double range){
+    using Slot=::SharedTypes::Legacy::ArmorSlot;
+    auto const& head=hidden.getArmor(Slot::Head);
+    bool const invisible=hidden.isInvisible();
+    int armor=0;
+    if(invisible){
+        armor=!head.isNull();
+        for(auto slot:{Slot::Torso,Slot::Legs,Slot::Feet})armor+=!hidden.getArmor(slot).isNull();
+    }
+    // The Java hide action cancels sneaking locally, even if Sneak is held.
+    double const radius=detectionRange(range,false,invisible,armor,matchesHead(observer.getEntityTypeId(),head));
+    auto const a=observer.getFeetPos(), b=hidden.getFeetPos();
+    double const x=a.x-b.x,y=a.y-b.y,z=a.z-b.z;
+    return x*x+y*y+z*z<=radius*radius;
+}
+
+// Scope the range adjustment to new nearest-target scans. Leave revenge
+// goals, existing targets, line of sight, damage and other players alone.
+LL_TYPE_INSTANCE_HOOK(Scan,ll::memory::HookPriority::Normal,NearestAttackableTargetGoal,
+    &NearestAttackableTargetGoal::_selectTarget,bool){
+    if(!occupied.load(std::memory_order_relaxed))return origin();
+    ScanScope scope(this);
+    return origin();
+}
+LL_TYPE_INSTANCE_HOOK(Candidate,ll::memory::HookPriority::Normal,TargetGoal,
+    &TargetGoal::_matchesTargetTypes,bool,::Mob* observer,::Actor* target,bool see,::MobDescriptor const** out){
+    if(scanning!=this || !observer || !target || !occupied.load(std::memory_order_relaxed))
+        return origin(observer,target,see,out);
+    auto* hidden=protectedActor.load();
+    if(!hidden || target!=hidden)return origin(observer,target,see,out);
+    ::MobDescriptor const* match=nullptr;
+    if(!origin(observer,target,see,&match))return false;
+    float range=match?float(match->mMaxDistance):0.f;
+    if(range<=0.f)range=float(mWithinDefault);
+    if(range>0 && std::isfinite(range) && !withinSight(*observer,*hidden,range))return false;
+    if(out)*out=match;
+    return true;
+}
 struct Anchor {
     std::atomic<AABBShapeComponent const*> address{};
     std::mutex lock;
@@ -184,6 +243,10 @@ void restore(){
 }
 bool start(){return CoverPush::hook()>=0;}
 bool stop(){return CoverPush::unhook();}
+bool startScan(){return Scan::hook()>=0;}
+bool stopScan(){return Scan::unhook();}
+bool startCandidate(){return Candidate::hook()>=0;}
+bool stopCandidate(){return Candidate::unhook();}
 bool anchored(AABBShapeComponent const& shape,StateVectorComponent const& motion) noexcept {
     return localAnchor.owns(shape,motion) || hostAnchor.owns(shape,motion);
 }

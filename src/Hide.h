@@ -65,6 +65,15 @@ std::optional<Exit> chooseExit(Area const& area,Exit preferred,Free&& free){
     if(free(destination(area,other)))return other;
     return {};
 }
+// LivingEntity.getVisibilityPercent is passed to the NeoForge event. ParCool
+// multiplies that event by 0.1 times its current modifier, not a fixed 0.1.
+inline double detectionRange(double range,bool discrete,bool invisible,int armor,bool matchingHead) noexcept {
+    double visibility=discrete?.8:1.;
+    if(invisible)visibility*=.7*std::max(.1f,float(armor)/4.f);
+    if(matchingHead)visibility*=.5;
+    visibility*=visibility*.1;
+    return std::max(2.,range*visibility);
+}
 inline bool supported(std::string_view name){
     return name=="minecraft:hay_block" || name=="minecraft:leaves" || name=="minecraft:leaves2" ||
         (name.starts_with("minecraft:") && name.ends_with("_leaves"));

@@ -9,6 +9,10 @@ namespace render { struct Jumps; }
 namespace cover {
 bool start();
 bool stop();
+bool startScan();
+bool stopScan();
+bool startCandidate();
+bool stopCandidate();
 bool anchored(AABBShapeComponent const&,StateVectorComponent const&) noexcept;
 void reset();
 bool pending();

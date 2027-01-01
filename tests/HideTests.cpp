@@ -8,6 +8,14 @@ using namespace parcool::cover;
 static int checks;
 #define CHECK(...) do { if(!(__VA_ARGS__)){std::printf("failure line %d\n",__LINE__);std::exit(1);}++checks;}while(false)
 int main(){
+    // Range is floored after applying the NeoForge event's multiplier.
+    CHECK(detectionRange(16,false,false,0,false)==2.);
+    CHECK(detectionRange(32,false,false,0,false)==3.2);
+    CHECK(std::abs(detectionRange(64,false,true,4,false)-3.136)<1.e-6);
+    CHECK(detectionRange(64,false,true,2,false)==2.);
+    CHECK(detectionRange(64,false,false,4,true)==2.);
+    CHECK(std::abs(detectionRange(128,false,false,0,true)-3.2)<1.e-6);
+    CHECK(std::abs(detectionRange(128,true,false,0,false)-8.192)<1.e-6);
     for(bool tall:{false,true}){
         Area const area{{-2,64,8},{tall?-2:-1,tall?65:64,8},
                         {-1.5,64,7.6},{tall?-1.5:-1.,64,8.5},tall,0};
