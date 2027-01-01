@@ -1,4 +1,5 @@
-#include "../src/ZiplineConnections.h"
+#include "../src/ZiplineStorage.h"
+#include "../src/ZiplineMesh.h"
 #include <cassert>
 #include <cstdio>
 #include <limits>
@@ -47,6 +48,44 @@ int main() {
     assert(use(a)==Result::Selected && use(c)==Result::Connected);
     assert(use(b)==Result::Selected && use(c)==Result::Connected);
     assert(world.lines.size()==3 && world.lines[1].tension==Tension::Loose);
+    auto saved=serialize(world);
+    auto loaded=deserialize(saved);
+    assert(loaded && serialize(*loaded)==saved);
+    for(std::size_t i=0;i<3;++i) {
+        auto const& restored=loaded->lines[i];
+        auto const& original=world.lines[i];
+        for(float t:{0.f,.1f,.5f,.9f,1.f})
+            assert(restored.shape.position(t)==original.shape.position(t));
+    }
+    assert(!deserialize(saved+"garbage"));
+    assert(!deserialize(saved.substr(0,saved.size()/2)));
+    for(auto bad:{"PCZ2 0","PCZ1 16385","PCZ1 1 0 0 0 7 1 0 0 0 1 0",
+                  "PCZ1 1 0 0 0 0 193 0 0 0 1 0","PCZ1 1 0 0 0 0 0 2 0 0 0 0",
+                  "PCZ1 1 0 0 0 0 2 0 0 0 4 0","PCZ1 1 0 0 0 0 1 0 0 0 0 -1",
+                  "PCZ1 2 0 0 0 0 2 0 0 0 1 0 2 0 0 0 0 0 0 0 1 0"})
+        assert(!deserialize(bad));
+    assert(deserialize(serialize(Connections{}))->lines.empty());
+    std::puts("Zipline storage round-trip, shape reconstruction and corrupt input checks passed.");
+    for(auto line:loaded->lines) {
+        for(bool power:{false,true}) {
+            line.powered=power;
+            Mesh mesh(line);
+            auto count=std::size_t(std::max(2.,std::ceil(line.shape.length())));
+            assert(mesh.vertices.size()==count*24+12 && mesh.samples.size()==count);
+            for(std::size_t j=0;j<count;++j) {
+                mesh.light(j,.25f);
+                auto t=float(j)/float(count);
+                auto ring=section(line.shape,t);
+                for(auto v:ring)
+                    assert(std::abs(parcool::grapple::length(sub(v,line.shape.position(t)))-.09375)<1.e-6);
+            }
+            for(auto const& v:mesh.vertices) {
+                assert(v.u>=0 && v.u<=1 && v.v>=(power?.5f:0.f) && v.v<=(power?1.f:.5f));
+                assert(v.shade==(power?1.f:.25f));
+            }
+        }
+    }
+    std::puts("Cable radius, segment counts, caps, powered UVs and light ranges passed.");
     auto drops=world.detach(a.cell);
     assert(drops.size()==2 && drops[0].color==5013478 && drops[1].color==rope.color);
     assert(drops[1].tension==Tension::Standard && !drops[1].anchor);

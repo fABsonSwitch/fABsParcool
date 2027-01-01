@@ -42,6 +42,9 @@ struct Jumps {
     float oldAngle{}, angle{}, oldAngularSpeed{}, angularSpeed{};
     Wall::Direction pole{}, slideDown{};
     hook::Swing grapple{};
+    bool riding{};
+    obstacle::Vector cableAxis{};
+    float rideAngle{};
 
     void traverse(HangDown const& bar, PoleClimb const& climb, SlideDown const& descent) noexcept {
         barAxis=bar.doing ? bar.axis : HangDown::Axis::None;

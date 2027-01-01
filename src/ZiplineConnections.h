@@ -28,6 +28,8 @@ struct Cable {
     Tension tension;
     std::uint32_t color;
     Shape shape;
+    Cell firstNormal{},secondNormal{};
+    bool powered{};
     bool touches(Cell p) const noexcept { return first==p || second==p; }
 };
 
@@ -69,7 +71,7 @@ struct Connections {
         if(!shape || shape->conflicts(blocked))return Result::Obstructed;
         for(auto const& link:lines)
             if(link.touches(a) && link.touches(b))return Result::Duplicate;
-        lines.push_back({a,b,rope.tension,rope.color,*shape});
+        lines.push_back({a,b,rope.tension,rope.color,*shape,hook->normal,target->normal});
         rope.anchor.reset();
         return Result::Connected;
     }

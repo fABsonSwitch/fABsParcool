@@ -6,6 +6,7 @@
 #include "PosePayload.h"
 #include "PoseJumps.h"
 #include "PoseGrapple.h"
+#include "PoseZipline.h"
 #include "Interop.h"
 
 #include "ll/api/memory/Hook.h"
@@ -66,6 +67,7 @@ struct Frame {
     pose::Clock clock{};
     pose::JumpStack air{};
     pose::GrappleBlend grapple{};
+    pose::ZiplineBlend zipline{};
     pose::Vec feet{};
     float body{}, head{}, pitch{}, swim{};
     float bodyOld{}, headOld{}, pitchOld{}, swimOld{};
@@ -75,7 +77,8 @@ struct Frame {
         auto yaw = [partial](float a,float b) { return a + std::remainder(b-a,360.f)*partial; };
         pose::View view{partial,yaw(bodyOld,body),yaw(headOld,head),
                         std::lerp(pitchOld,pitch,partial),std::lerp(swimOld,swim,partial),fluid};
-        return pose::overlay(air.compose(pose::sample(clips,clock,view),jumps,view),grapple.sample(view));
+        auto base=pose::overlay(air.compose(pose::sample(clips,clock,view),jumps,view),grapple.sample(view));
+        return pose::overlay(base,zipline.sample(view,pose::data::ride_zipline_arms.front()));
     }
 };
 
@@ -361,6 +364,7 @@ void tick(::LocalPlayer& p,bool running,bool fastSwimming,bool allow,Jumps event
         next.clock=last.clock;
         next.air=last.air;
         next.grapple=last.grapple;
+        next.zipline=last.zipline;
         pose::Vec delta{pos.x-last.feet.x,pos.y-last.feet.y,pos.z-last.feet.z};
         next.clock.advance(requested==next.clock.action,delta,speed);
         events.ledgeDx=delta.x;
@@ -380,8 +384,9 @@ void tick(::LocalPlayer& p,bool running,bool fastSwimming,bool allow,Jumps event
     if (crawling) next.clock={};
     next.air.step(grounded,events,variant,crawling);
     next.grapple.update(events.grapple);
+    next.zipline.update(events);
     latest=next;
-    visible=next.clock.action!=pose::Action::None || next.air.count>0 || next.grapple.visible();
+    visible=next.clock.action!=pose::Action::None || next.air.count>0 || next.grapple.visible() || next.zipline.visible();
 }
 
 bool start() {

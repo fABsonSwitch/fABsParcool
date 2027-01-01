@@ -66,7 +66,8 @@ def convert(jar):
                  "hang_moving_right": 30, "hang_left_to_wall": 1, "hang_back_to_wall": 1,
                  "climb_up": 30, "climb_up_jump": 28, "castaway": 12,
                  "hang_down_along_bar": 12, "hang_down_orthogonal": 12,
-                 "pole_climb": 12, "slide_down_front": 10, "slide_down_side": 6}
+                 "pole_climb": 12, "slide_down_front": 10, "slide_down_side": 6,
+                 "ride_zipline_arms": 1}
         for clip, duration in clips.items():
             src = json.loads(archive.read(f"assets/parcool/mma/components/{clip}.json"))
             samples = 2 * duration + 1

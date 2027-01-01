@@ -74,15 +74,15 @@ Ledge::Result update(LocalPlayer& p,Ledge& state,Input const& input,Motion& moti
 // The integrated server can process several movement requests in one tick.
 // Follow a bounded absolute point on each side, clipping against that side's
 // own world. A missed tick must not propel the actor through a wall.
-bool move(Player& p,Vector const& target){
+bool move(Player& p,Vector const& target,bool zipline){
     auto const body=bounds(p.getAABB());
-    if(!body.valid() || p.isGliding() || p.isFlying() || p.isInWater() || p.getVehicle() ||
+    if(!body.valid() || p.isGliding() || p.isFlying() || (!zipline && p.isInWater()) || p.getVehicle() ||
        !p.isAlive() || p.isSpectator() || p.isSleeping())return false;
     Vector delta{};
     auto const feet=read(p.getFeetPos());
     for(int i=0;i<3;++i){
         delta[i]=target[i]-feet[i];
-        if(!std::isfinite(delta[i]) || std::abs(delta[i])>(i==1?1.5:.8))return false;
+        if(!std::isfinite(delta[i]) || std::abs(delta[i])>(zipline?10.:(i==1?1.5:.8)))return false;
     }
     Collisions collisions{p.getDimensionBlockSource()};
     auto const step=obstacle::sweep(body,delta,collisions.query(body.sweptBounds(delta)));
@@ -92,6 +92,7 @@ bool move(Player& p,Vector const& target){
     *p.mBuiltInComponents->mStateVectorComponent->mPosDelta=Vec3{
         float(step[0]),float(step[1]),float(step[2])};
     p.setFallDistance(0);
+    if(zipline)for(int i=0;i<3;++i)if(std::abs(step[i]-delta[i])>.001)return false;
     return true;
 }
 } // namespace parcool::ledge

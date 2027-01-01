@@ -12,6 +12,10 @@
 #include "LedgeAdapter.h"
 #include "BarAdapter.h"
 #include "GrappleAdapter.h"
+#include "ZiplineAdapter.h"
+#include "ZiplineRider.h"
+#include "mc/deps/vanilla_components/HorizontalCollisionFlagComponent.h"
+#include "mc/deps/vanilla_components/VerticalCollisionFlagComponent.h"
 #include "mc/world/phys/AABB.h"
 #include "mc/world/actor/ActorDamageSource.h"
 #include "mc/world/actor/ActorHurtResult.h"
@@ -80,6 +84,10 @@ Ledge ledgeState;
 HangDown barState;
 PoleClimb poleState;
 SlideDown descent;
+zipline::Rider rider;
+bool isGlove(ItemStack const& item) {
+    return !item.isNull() && item.getTypeName()=="parcool:traceur_gloves";
+}
 bool previousJump{};
 Dodge dodgeState;
 bool grounded{};
@@ -103,6 +111,7 @@ struct Host {
     bool clearFall{};
     bool alongWall{};
     bool hookMotion{};
+    bool zipline{},powered{};
     SlideDown::Host sliding{};
     bool slideStart{};
     std::optional<obstacle::Vector> ledgePoint;
@@ -112,6 +121,8 @@ struct Host {
 
 void resetMotion(){
     motion.reset();
+    rider={};
+    hook::ziplineAudio(nullptr,0);
     hook::reset();
     sprint.reset();
     charge.reset();
@@ -143,6 +154,7 @@ void clear() {
     {
         std::lock_guard lock(simulation);
         host={};
+        zipline::reset();
         resetMotion();
     }
     interop::reset();
@@ -227,6 +239,9 @@ void local(LocalPlayer& p) {
             previousJump=false;
             holdingLedge=false;
             host.ledgePoint.reset();
+            host.zipline=host.powered=false;
+            rider.stop();
+            hook::ziplineAudio(nullptr,0);
             dodge::reset();
             fall::reset();
             host.control=false;
@@ -290,9 +305,11 @@ void local(LocalPlayer& p) {
             host={};
             host.player=owner;
             host.dimension=dimension;
+            zipline::reset();
             resetMotion();
             learning::reset();
         }
+        if(owner)zipline::clientTick(p);
         auto progress=learning::progress();
         using learning::Skill;
         auto has=[&](Skill s){return !cfg.skillTree || progress.learned(s);};
@@ -332,7 +349,44 @@ void local(LocalPlayer& p) {
         auto rope=hook::local(p,{cfg.grapple && input.enabled && !inCover && !input.fallFlying,
                                  !wasOnLedge && !horizontal.doing && !descent.doing,
                                  jump && !previousJump,shift,input.inFluid,forward,left,cfg.grappleTarget,cfg.actionSounds});
-        bool const onRope=rope.active || rope.velocity.has_value();
+        auto attr=p.getAttribute(::SharedAttributes::MOVEMENT_SPEED());
+        float velocity=attr.mPtr?float(attr.mPtr->mCurrentValue):0.f;
+        auto const feet=p.getFeetPos();
+        auto const& vector=*p.mBuiltInComponents->mStateVectorComponent;
+        auto const& shape=p.getAABB();
+        bool const worn=isGlove(p.getArmor(SharedTypes::Legacy::ArmorSlot::Torso));
+        motion.gloves(worn);
+        std::optional<zipline::Point> cablePoint;
+        auto cables=zipline::snapshot();
+        if(cfg.zipline && input.enabled && !inCover && !input.flying && !input.fallFlying &&
+           !wasOnLedge && !dive.doing && !vault.doing && !crawl::doing() && !dodgeState.doing &&
+           !rope.active && !rope.velocity && cables && !cables->graph.lines.empty()) {
+            zipline::Rider::Frame f;
+            f.feet={feet.x,feet.y,feet.z};
+            f.velocity={v.x,v.y,v.z};
+            f.look=obstacle::horizontal(p.getRotation().y,1.);
+            f.forward=forward;
+            f.left=left;
+            f.width=shape.max.x-shape.min.x;
+            f.fluid=input.inFluid;
+            f.held=downGrab;
+            f.jump=jump;
+            f.jumpPressed=jump && !previousJump;
+            if(auto collision=p.getEntityContext().tryGetComponent<::HorizontalCollisionFlagComponent>())
+                f.collision=collision->mCollidedOnXAxis || collision->mCollidedOnZAxis;
+            f.collision=f.collision || p.getEntityContext().hasComponent<::VerticalCollisionFlagComponent>();
+            if(attr.mPtr && attr.mPtr->mDefaultValue>0.f)f.speedRatio=velocity/attr.mPtr->mDefaultValue;
+            cablePoint=rider.tick(cables->graph,f);
+        }else rider.stop();
+        host.zipline=host.powered=false;
+        if(cablePoint) {
+            input.runBlocked=true;
+            input.fastMove=input.sprinting=false;
+            if(p.isSprinting())p.setSprinting(false);
+            canCharge=canLeap=false;
+            downCrawl=downDodge=false;
+        }
+        bool const onRope=rope.active || rope.velocity.has_value() || cablePoint.has_value();
         jumps.grapple=rope.pose;
         host.hookMotion=false;
         if(takeoff && canCharge && charge.doing && !onRope){
@@ -345,7 +399,7 @@ void local(LocalPlayer& p) {
         }
         motion.step(input);
         wall.local(p,input,motion,sprint,jump,takeoff,cfg.wallJump && has(Skill::WallJump),
-                   cfg.wallRun && has(Skill::WallRun),crawl::doing() || vault.doing || horizontal.doing || wasOnLedge);
+                   cfg.wallRun && has(Skill::WallRun),crawl::doing() || vault.doing || horizontal.doing || wasOnLedge || cablePoint.has_value());
         if(wall.jumped || wall.ran){
             impulse={true,true,float(wall.x),float(wall.y),float(wall.z)};
             host.chargeDelta=0;
@@ -353,12 +407,10 @@ void local(LocalPlayer& p) {
         host.clearFall=wall.jumped || rope.attached;
         if(rope.attached)p.setFallDistance(0.f);
         sprint.step(input,motion,cfg.enableActionsWithSprint,cfg.superSprint);
-        auto attr=p.getAttribute(::SharedAttributes::MOVEMENT_SPEED());
-        float velocity=attr.mPtr?float(attr.mPtr->mCurrentValue):0.f;
         static thread_local std::minstd_rand draws{static_cast<unsigned>(GetTickCount64())};
         auto variant=[](){return std::uniform_int_distribution<int>(0,7)(draws);};
         vault.local(p,input,motion,sprint,velocity,sprint.doing?variant():0,cfg.vault && has(Skill::Vault)
-                    && !wall.jumped && !wall.ran);
+                    && !wall.jumped && !wall.ran && !cablePoint);
         horizontal.step(input,motion,sprint,downDodge,wall.jumped,
                         cfg.horizontalWallRun && has(Skill::HorizontalWallRun) && !vault.doing && !wall.ran && !dive.doing && !onRope,
                         [&]{
@@ -378,7 +430,7 @@ void local(LocalPlayer& p) {
         if(vault.doing)impulse={true,true,float(vault.x),float(vault.y),float(vault.z)};
         double const dy=dive.height.update(unsigned(p.mTickCount),p.getFeetPos().y);
         dive.step(input,motion,{dy,forward,left,jump,downCrawl,
-                  takeoff,leap.started,!inCover && !wasOnLedge && cfg.dive && has(Skill::Dive) && !impulse.active &&
+                  takeoff,leap.started,!inCover && !wasOnLedge && !cablePoint && cfg.dive && has(Skill::Dive) && !impulse.active &&
                   (input.onGround || !p.isUnderLiquid(SharedTypes::v1_26_20::MaterialType::Lava)),
                   cfg.skydive && has(Skill::Skydive)},[&](bool air){return obstacle::diveClear(p,air);});
         jumps.diving=dive.doing;
@@ -412,9 +464,6 @@ void local(LocalPlayer& p) {
         Ledge::Result grip;
         try{grip=ledge::update(p,ledgeState,input,motion,grab);}
         catch(...){ledgeState.reset();}
-        auto const feet=p.getFeetPos();
-        auto const& vector=*p.mBuiltInComponents->mStateVectorComponent;
-        auto const& shape=p.getAABB();
         HangDown::Frame barFrame;
         barFrame.feet={feet.x,feet.y,feet.z};
         barFrame.delta={vector.mPos->x-vector.mPosPrev->x,vector.mPos->y-vector.mPosPrev->y,
@@ -456,24 +505,37 @@ void local(LocalPlayer& p) {
             grip.hasTarget=true;
             grip.target=poleState.target;
         }
-        bool onLedge=ledgeState.controlling() || barState.doing || barState.moving || poleState.doing;
+        bool onLedge=ledgeState.controlling() || barState.doing || barState.moving || poleState.doing || cablePoint.has_value();
         bool const canDescend=grabAllowed && cfg.slideDown && has(Skill::SlideDown) &&
             !onLedge && !grip.launch && ledgeState.exit.type!=LedgeExit::Type::Castaway;
+        bool handProtection=worn || ((descent.doing || downGrab) &&
+            (isGlove(p.getSelectedItem()) || isGlove(p.getOffhandSlot())));
         descent.step(input,motion,downGrab,wall.jumped,canDescend,forward,left,velocity,[&]{
             try{return Wall::sample(p,false,false);}catch(...){return Wall::Frame{};}
-        });
+        },SlideDown::deceleration+(handProtection?.1:0.));
         if(descent.doing){
             impulse={true,true,float(descent.x),float(descent.y),float(descent.z)};
             if(descent.started)host.slideStart=true;
             onLedge=true;
         }else host.slideStart=false;
-        holdingLedge=ledgeState.hanging || barState.doing || descent.doing;
+        holdingLedge=ledgeState.hanging || barState.doing || descent.doing || cablePoint.has_value();
         crawl::local(p,input,motion,downCrawl,sprint.doing,!inCover && !onLedge && canCrawl &&
                      !dodgeState.doing && !horizontal.doing && !dive.doing,grip.low);
-        if(grip.hasTarget){
+        if(cablePoint){
+            if(ledge::move(p,*cablePoint,true)){
+                host.ledgePoint=cablePoint;
+                host.zipline=true;
+                host.powered=rider.powered;
+                jumps.riding=true;
+                jumps.cableAxis=rider.axis;
+                jumps.rideAngle=rider.angle;
+                host.clearFall=true;
+            }else rider.stop(true);
+        }else if(grip.hasTarget){
             if(ledge::move(p,grip.target))host.ledgePoint=grip.target;
             else{ledgeState.reset();barState.reset();poleState.reset();holdingLedge=onLedge=false;}
         }
+        hook::ziplineAudio(host.zipline && cfg.actionSounds?&p:nullptr,zipline::Rider::volume(barFrame.delta));
         if(grip.launch){
             auto const& d=grip.velocity;
             impulse={true,true,float(d[0]),float(d[1]),float(d[2])};
@@ -543,10 +605,10 @@ void local(LocalPlayer& p) {
         state=motion;
     }
     if(localWorld && (clientSpeed || state.speedBonus()>0))clientSpeed=speed(p,state.speedBonus());
-    if(playable)interop::publish(id,state.running,state.swimming,float(state.stamina),float(state.maxStamina),state.exhausted);
+    if(playable)interop::publish(id,state.running,state.swimming,float(state.stamina),float(state.staminaLimit),state.exhausted);
     else interop::reset();
     render::tick(p,state.running,state.swimming,playable,jumps);
-    hud::tick(c,allowed,state.stamina,state.maxStamina,state.exhausted,input.infinite,playable,status);
+    hud::tick(c,allowed,state.stamina,state.staminaLimit,state.exhausted,input.infinite,playable,status);
 }
 LL_TYPE_INSTANCE_HOOK(PlayerTick,ll::memory::HookPriority::Normal,LocalPlayer,&LocalPlayer::$normalTick,void){
     origin();
@@ -564,11 +626,19 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         host.ready=active && isAlive();
         bool control=host.control && host.ready && !isSpectator() && !getVehicle();
         if(control)desired=host.bonus;
+        if(active)zipline::hostTick(*this,control);
         crawl::host(*this,control);
         fall::host(*this,control);
         dodge::host(*this,control);
         cover::host(*this);
-        if(control && host.ledgePoint)ledge::move(*this,*host.ledgePoint);
+        if(control && host.ledgePoint && !ledge::move(*this,*host.ledgePoint,host.zipline) && host.zipline){
+            rider.stop(true);
+            host.ledgePoint.reset();
+            host.zipline=host.powered=false;
+        }
+        auto protectedHands=[&]{return isGlove(getArmor(SharedTypes::Legacy::ArmorSlot::Torso)) ||
+                    isGlove(getSelectedItem()) || isGlove(getOffhandSlot());};
+        if(control && host.zipline && host.powered && mTickCount%4==0 && !protectedHands())frictionDamage=.3f;
         if(control && descent.doing && !isOnGround() && !isFlying() && !isGliding() && !isInWater()){
             Wall::Frame localWall{};
             try{localWall=Wall::sample(*this,false,false);}catch(...){}
@@ -578,11 +648,10 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
                     host.sliding.start(descent.beginningY,body.max.y-body.min.y);
                     host.slideStart=false;
                 }
-                auto glove=[](ItemStack const& s){return !s.isNull() && s.getTypeName()=="parcool:traceur_gloves";};
-                bool const equipped=glove(getArmor(SharedTypes::Legacy::ArmorSlot::Torso)) ||
-                    glove(getSelectedItem()) || glove(getOffhandSlot());
+                bool const equipped=protectedHands();
                 float distance=getFallDistance();
-                frictionDamage=host.sliding.tick(distance,localWall.friction,equipped);
+                frictionDamage=host.sliding.tick(distance,localWall.friction,equipped,true,
+                    SlideDown::deceleration+(equipped?.1:0.));
                 setFallDistance(distance);
             }
         }else if(!control || !descent.doing)host.sliding.reset();
@@ -656,6 +725,7 @@ public:
                 throw std::runtime_error("Cannot register movement skills");
             if(!(dodges=dodge::start()) || !(crawls=crawl::start()))throw std::runtime_error("Cannot attach movement hooks");
             if(!(poses=render::start()) || !(falls=fall::start()))throw std::runtime_error("Cannot attach action hooks");
+            if(!zipline::start())throw std::runtime_error("Cannot attach zipline interaction");
             if(!(ropeRenderer=hook::startRenderer()))throw std::runtime_error("Cannot attach grappling hook renderer");
             if(!(show=hud::start()) || !(server=HostTick::hook()>=0) || !(tick=PlayerTick::hook()>=0))
                 throw std::runtime_error("Cannot attach movement hooks");
@@ -703,6 +773,7 @@ public:
         if(exitLevel && bus.removeListener(exitLevel))exitLevel.reset();
         if(tick && PlayerTick::unhook())tick=false;
         if(server && HostTick::unhook())server=false;
+        if(!zipline::stop())return false;
         clear();
         if(!hook::stopAudio())return false;
         if(ropeRenderer && hook::stopRenderer())ropeRenderer=false;

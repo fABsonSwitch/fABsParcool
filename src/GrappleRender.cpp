@@ -1,6 +1,8 @@
 #include "GrappleAdapter.h"
 #include "GrappleMesh.h"
 #include "GrappleCamera.h"
+#include "ZiplineAdapter.h"
+#include "ZiplineMesh.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "Settings.h"
 #include "ll/api/memory/Hook.h"
@@ -105,7 +107,8 @@ LL_TYPE_INSTANCE_HOOK(GrappleBank,ll::memory::HookPriority::Low,LevelRendererPla
 }
 template<class V> Point unpack(V const& p){return {p.x,p.y,p.z};}
 
-bool submit(BaseActorRenderContext& ctx,Point eye,char const* path,std::span<RopeVertex const> data) {
+bool submit(BaseActorRenderContext& ctx,Point eye,char const* path,std::span<RopeVertex const> data,
+            std::uint32_t tint=0xffffff) {
     if(data.empty())return true;
     auto& screen=ctx.mScreenContext;
     auto service=screen.tessellator.mBufferResourceService.lock();
@@ -117,11 +120,12 @@ bool submit(BaseActorRenderContext& ctx,Point eye,char const* path,std::span<Rop
     auto const& info=material.mRenderMaterialInfoPtr.get();
     if(!info || !info->mPtr || info->mHashedName->getString()!="particles_alpha")return false;
     Tessellator local(service);
+    float r=((tint>>16)&255)/255.f,g=((tint>>8)&255)/255.f,b=(tint&255)/255.f;
     local.begin({},mce::PrimitiveMode::TriangleList,int(data.size()),false);
     for(auto const& v:data) {
         auto p=sub(v.pos,eye);
         local.mNextUV[0]->emplace(v.u,v.v);
-        local.color(v.shade,v.shade,v.shade,1.f);
+        local.color(r*v.shade,g*v.shade,b*v.shade,1.f);
         local.vertex(float(p[0]),float(p[1]),float(p[2]));
     }
     if(local.mCount!=data.size())return false;
@@ -131,18 +135,36 @@ bool submit(BaseActorRenderContext& ctx,Point eye,char const* path,std::span<Rop
     return true;
 }
 
-void draw(BaseActorRenderContext& ctx,Snapshot const& f) {
+struct ZipFrame {
+    std::uint64_t actor{};
+    int dimension{};
+    uintptr_t level{};
+    std::vector<zipline::Mesh> lines;
+};
+std::atomic<std::shared_ptr<ZipFrame const>> zipFrame;
+std::atomic_uint64_t zipDraws{},zipFailures{};
+
+void draw(BaseActorRenderContext& ctx,Snapshot const* grappleFrame,ZipFrame const* cables) {
     if(!ctx.mImpl || !ctx.mIsOnScreen || ctx.mIsRenderingOnMap ||
        ctx.mImpl->mOffscreenCaptureDescription->index()!=0)return;
     auto& client=ctx.mClientInstance;
     auto* p=client.getLocalPlayer();
-    if(!p || !p->hasRuntimeID() || uint64_t(p->getRuntimeID().rawID)!=f.actor ||
-        int(p->getDimensionId())!=f.dimension)return;
+    if(!p || !p->hasRuntimeID())return;
+    auto actor=uint64_t(p->getRuntimeID().rawID);
+    auto dim=int(p->getDimensionId());
     auto& screen=ctx.mScreenContext;
     auto& stack=screen.camera.worldMatrixStack.get();
     if(screen.isDrawingUI || screen.tessellator.mTessellating ||
        stack.stack->empty() || *stack.top()._m!=glm::mat4(1.f))return;
     auto eye=unpack(ctx.mImpl->mCameraPosition.get());
+    if(cables && actor==cables->actor && dim==cables->dimension) {
+        for(auto const& line:cables->lines) {
+            if(submit(ctx,eye,"textures/parcool/misc/zipline",line.vertices,line.color))++zipDraws;
+            else ++zipFailures;
+        }
+    }
+    if(!grappleFrame || actor!=grappleFrame->actor || dim!=grappleFrame->dimension)return;
+    auto const& f=*grappleFrame;
     Lens lens{eye,unit(unpack(screen.camera.mForward.get()))};
     if(!f.cast) {
         Marker projected=hidden;
@@ -183,10 +205,50 @@ LL_TYPE_INSTANCE_HOOK(CablePass,ll::memory::HookPriority::Low,LevelRendererPlaye
     origin(ctx,alpha);
     if(alpha)return;
     auto f=active.load(std::memory_order_acquire);
-    if(!f || f->level!=reinterpret_cast<uintptr_t>(&mLevel))return;
-    try {draw(ctx,*f);}catch(...){++failed;}
+    auto lines=zipFrame.load();
+    auto level=reinterpret_cast<uintptr_t>(&mLevel);
+    if(f && f->level!=level)f.reset();
+    if(lines && lines->level!=level)lines.reset();
+    if(!f && !lines)return;
+    try {draw(ctx,f.get(),lines.get());}catch(...){++failed;if(lines)++zipFailures;}
 }
 } // namespace
+
+// Keep block lookups off the render thread. A stationary, unchanged line
+// only needs occasional lighting refreshes as the time of day changes.
+void updateZiplines(LocalPlayer* player,std::shared_ptr<zipline::Display const> const& scene) {
+    static std::shared_ptr<zipline::Display const> previous;
+    static Point origin{};
+    static unsigned ticks{};
+    if(!player || !scene || scene->graph.lines.empty()) {
+        if(previous){previous.reset();zipFrame.store(nullptr);}
+        return;
+    }
+    auto feet=unpack(player->getFeetPos());
+    if(previous==scene && ++ticks<20 && length(sub(feet,origin))<8.)return;
+    ticks=0;
+    previous=scene;
+    origin=feet;
+    auto& region=player->getDimensionBlockSource();
+    auto frame=std::make_shared<ZipFrame>();
+    frame->actor=scene->actor;
+    frame->dimension=scene->dimension;
+    frame->level=reinterpret_cast<uintptr_t>(&player->getLevel());
+    for(auto const& line:scene->graph.lines) {
+        auto const& shape=line.shape;
+        auto nearest=shape.position(std::clamp(shape.parameter(feet),0.f,1.f));
+        BlockPos cell{int(std::floor(nearest[0])),int(std::floor(nearest[1])),int(std::floor(nearest[2]))};
+        if(!region.hasChunksAt(cell,0,false))continue;
+        auto& mesh=frame->lines.emplace_back(line);
+        if(mesh.powered)continue;
+        for(std::size_t i=0;i<mesh.samples.size();++i) {
+            auto v=mesh.samples[i];
+            BlockPos at{int(std::floor(v[0])),int(std::floor(v[1])),int(std::floor(v[2]))};
+            if(region.hasChunksAt(at,0,false))mesh.light(i,std::clamp(region.getBrightness(at),.08f,1.f));
+        }
+    }
+    zipFrame.store(std::move(frame));
+}
 
 void drawTarget(MinecraftUIRenderContext& ui,float width,float height) noexcept {
     auto xy=marker.load();
@@ -272,6 +334,7 @@ bool stopRenderer() noexcept {
         if(fovInstalled && GrappleFov::unhook())fovInstalled=false;
         if(cableInstalled && CablePass::unhook())cableInstalled=false;
         if(bankInstalled || fovInstalled || cableInstalled)return false;
+        ll::mod::NativeMod::current()->getLogger().info("Zipline draws {}, failures {}",zipDraws.load(),zipFailures.load());
         ll::mod::NativeMod::current()->getLogger().info("Grapple camera FOV passes {}, bank passes {}",fovFrames.load(),bankFrames.load());
         ll::mod::NativeMod::current()->getLogger().info("Grapple casts {}, draws {}, first person {}, failed {}",
             casts.load(),draws.load(),firstDraws.load(),failed.load());

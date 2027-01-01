@@ -13,6 +13,7 @@ PACK = {
     RP: ("resources", "57463233-a265-48aa-9dfc-cd843634b335", "6943d229-544b-419b-b7b2-c5b43f0fc6b7"),
 }
 TEXTURES = {
+    "traceur_gloves": "4ad7594f7dac3d309301d78293e1124798759a1b893f0a8709f947b48460d80b",
     "hook": "30f2c729421586c0f8131be8f3d69f7b8d5071e20a6d0757bfcd29edf1ac8d7a",
     "grappling_hook": "2cb2a7b4cfaf4336cc9a8eef6a8b0101e1e34f84e317f455471ff5a121369948",
 }
@@ -173,6 +174,7 @@ def generate(jar, version):
                         "minecraft:icon": {"textures": {"default": texture}},
                         "minecraft:max_stack_size": 64 if item == "hook" else 1,
                         "minecraft:allow_off_hand": True,
+                        **({"minecraft:wearable":{"slot":"slot.armor.chest"}} if item=="traceur_gloves" else {}),
                     },
                 },
             })
@@ -200,4 +202,4 @@ def validate(files, version):
         raise ValueError("Equipment files differ from the verified conversion")
 
 
-EQUIPMENT_SHA = "83d52bed8ba285c2ac77ab4e9d6b17726af2a1cb4cbdb0c3345fd4a794c07f90"
+EQUIPMENT_SHA = "de91bc36e5951f15420f5febfd5503c43824ad6208a14d17a7bde721614f5785"

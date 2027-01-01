@@ -135,16 +135,21 @@ struct SwingLoop {
                 ++cues;
                 if(action.phase==Phase::Idle && before!=Phase::Attached)++misses;
             }
-            if(!attached)return;
+            if(attached)loop(p,"parcool.grapple.swing",wind(action.phase,action.velocity,enabled));
+        } catch(...) {++errors;stop();}
+    }
+    void loop(LocalPlayer& p,char const* name,Wind mix) noexcept {
+        try {
+            auto audio=p.getLevel().getSoundPlayer();
+            auto const& pos=p.getPosition();
             if(handle && owner.get()!=audio.get().get()){
                 stop();
                 if(handle)return;
             }
-            auto mix=wind(action.phase,action.velocity,enabled);
             frame.store({pos.x,pos.y,pos.z,mix});
             if(handle || mix.volume<=0.f)return;
             owner=audio.get();
-            handle=audio->registerLoop("parcool.grapple.swing",[this](LoopingSoundState& state){
+            handle=audio->registerLoop(name,[this](LoopingSoundState& state){
                 auto sample=frame.load();
                 std::memcpy(&state.mUnkfa5aff,&sample.x,3*sizeof(float));
                 std::memcpy(&state.mUnk28d4e8,&sample.sound.volume,sizeof(float));
@@ -154,7 +159,7 @@ struct SwingLoop {
             ++starts;
         } catch(...) {++errors;stop();}
     }
-} sound;
+} sound,zipSound;
 
 Bindings bindings(LocalPlayer& p) {
     auto layout=p.mClient.getOptions().getCurrentKeyboardRemapping();
@@ -262,13 +267,18 @@ Result local(LocalPlayer& p,Frame const& f) noexcept {
     }
     return result;
 }
+void ziplineAudio(LocalPlayer* player,float volume) noexcept {
+    if(player)zipSound.loop(*player,"parcool.action.ride_zipline",{volume,1.f});
+    else zipSound.stop();
+}
 bool stopAudio() noexcept {
+    zipSound.stop();
     sound.stop();
     try {
         ll::mod::NativeMod::current()->getLogger().info(
             "Grapple audio cues {}, cancels {}, wind starts {}, stops {}, samples {}, errors {}",
             sound.cues,sound.misses,sound.starts,sound.stops,sound.updates.load(),sound.errors);
     }catch(...){}
-    return !sound.handle.has_value();
+    return !sound.handle.has_value() && !zipSound.handle.has_value();
 }
 } // namespace parcool::hook

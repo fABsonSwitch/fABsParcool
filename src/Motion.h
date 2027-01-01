@@ -40,6 +40,11 @@ struct Input {
 class Motion {
 public:
     static constexpr int maxStamina = 2000;
+    int staminaLimit = maxStamina;
+    constexpr void gloves(bool worn) {
+        staminaLimit=worn?maxStamina+maxStamina/5:maxStamina;
+        if(stamina>staminaLimit)stamina=staminaLimit;
+    }
 
     bool running   = false;
     bool swimming  = false;
@@ -69,7 +74,7 @@ public:
         if (input.useStamina) {
             recover(input.onGround, infinite);
         } else {
-            stamina       = maxStamina;
+            stamina       = staminaLimit;
             exhausted     = false;
             recoveryDelay = 0;
         }
@@ -104,8 +109,8 @@ private:
         if (infinite) exhausted = false;
         stamina += infinite ? 50 : onGround ? 10 : 4;
         // ParCoolStamina.recover clears exhaustion only on overshoot.
-        if (stamina > maxStamina) {
-            stamina   = maxStamina;
+        if (stamina > staminaLimit) {
+            stamina   = staminaLimit;
             exhausted = false;
         }
     }

@@ -21,9 +21,19 @@ cl /nologo /std:c++20 /W4 /WX /O2 /EHsc tests/ZiplineConnectionsTests.cpp /Fobui
 if ($LASTEXITCODE) { throw "Zipline connection tests failed to compile" }
 & ./build/motion/ZiplineConnectionsTests.exe
 if ($LASTEXITCODE) { throw "Zipline connection tests failed" }
+foreach ($test in "ZiplineRiderTests","PoseZiplineTests") {
+    cl /nologo /std:c++20 /utf-8 /W4 /O2 /EHsc "tests/$test.cpp" "/Fobuild/motion/$test.obj" "/Febuild/motion/$test.exe"
+    if ($LASTEXITCODE) { throw "$test failed to compile" }
+    & "./build/motion/$test.exe"
+    if ($LASTEXITCODE) { throw "$test failed" }
+}
 ```
 
 The 4,096 samples exercise the four shape factories in ParCool 4.0.2.0 against simulated Minecraft vectors, maths and full blocks. Native tests check powered acceleration, fluid drag, slope reversal, selecting hooks, line limits, obstructions, duplicate connections and cutting several lines. These checks do not cover placement or riding in a live world.
+
+Generate the pose cache before compiling the pose check. Run `python -B tools/convert_pose.py "$env:PARCOOL_JAR"` after changes to the clip list. The rider checks cover mounting, motion, release, the collision delay, the volume calculation and the stamina bonus. Pose checks cover the exported hand positions, 361 body orientations and the six-tick fades.
+
+In a disposable local world, try both hooks against each face. Use a rope on the first hook, then the second. Sneak and use the rope on an ordinary block to clear a selection or cycle tension. Check a shared hook with shears, remove one support and reload the world. Test riding with Grab, jumping off, moving through water and running a powered cable with and without gloves. Check the powered texture and audio separately.
 
 ## Grappling hook checks
 

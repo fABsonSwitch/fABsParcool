@@ -27,6 +27,7 @@ struct Config {
     bool poleClimb{true};
     bool slideDown{true};
     bool grapple{true};
+    bool zipline{true};
     bool grappleTarget{true};
     bool actionSounds{true};
     int targetIndicatorSize{11};
