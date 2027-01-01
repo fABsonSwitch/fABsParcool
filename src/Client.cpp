@@ -573,8 +573,11 @@ void local(LocalPlayer& p) {
         }
         slide.step(input,motion,crawl::doing(),crawl::requestSlide(),p.getRotation().y,
                    velocity,cfg.slide && has(Skill::Slide));
+        Dodge::Combat const dodgeCombat{id,dimension,combat.generation,cfg.dodgeBinding(full),combat.nativeKey,
+                                        forward,left,interop::dodgeExchange};
         dodgeState.step(input,motion,downDodge,dodgeDirection.forward,dodgeDirection.left,p.getRotation().y,velocity,
-                        cfg.dodge && has(Skill::Dodge) && !crawl::doing() && !impulse.active && !onLedge,battle);
+                        cfg.dodge && has(Skill::Dodge) && !crawl::doing() && !impulse.active && !onLedge,battle,
+                        combat.handlesDodge ? &dodgeCombat : nullptr);
         dodge::local(p,dodgeState);
         auto landing=fall::local(id,input,motion,downDodge,cfg.breakfall && has(Skill::Breakfall),
                                 p.getRotation().y,velocity);

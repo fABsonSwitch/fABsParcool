@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "../include/EpicParcoolDodge.h"
 
 namespace parcool::interop {
 
@@ -15,7 +16,11 @@ void reset() noexcept;
 [[nodiscard]] bool epicMenuOpen() noexcept;
 struct CombatFrame {
     bool battle{}, movementLocked{}, inaction{};
+    bool handlesDodge{};
+    std::uint32_t generation{};
+    int nativeKey{};
 };
+std::uint32_t dodgeExchange(std::uint32_t operation, EpicParcoolDodgeV1 const* data) noexcept;
 [[nodiscard]] CombatFrame combatFrame(std::uint64_t actor, std::int32_t dimension) noexcept;
 [[nodiscard]] bool replaying() noexcept;
 

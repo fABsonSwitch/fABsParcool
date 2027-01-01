@@ -24,13 +24,15 @@ ROPE_TEXTURES = ("misc/grapple_rope", "item/grappling_hook_model", "misc/grapple
 ATTACHMENT = RP+"attachables/parcool.grappling_hook.json"
 GEOMETRY = RP+"models/entity/parcool.grappling_hook.geo.json"
 GRIP = RP+"animations/parcool.grappling_hook.animation.json"
+ROLLS = RP+"animations/parcool.epic.rolls.animation.json"
+ROLL_DIGEST = "0c41db51881da7833072c6531793ab8149ab99ca54a0cc236990331199c2b66d"
 SOUNDS = RP+"sounds/sound_definitions.json"
 
 
 def names():
     yield from traceur.names()
     yield from zipline_assets.names()
-    yield from (ATTACHMENT, GEOMETRY, GRIP, SOUNDS)
+    yield from (ATTACHMENT, GEOMETRY, GRIP, SOUNDS, ROLLS)
     yield BP+"manifest.json"
     yield RP+"manifest.json"
     yield RP+"texts/languages.json"
@@ -140,6 +142,10 @@ def generate(jar, version):
     if sha256(Path(jar).read_bytes()).hexdigest() != SOURCE:
         raise ValueError("Expected the ParCool 4.0.2.0 JAR for Minecraft 1.21.1")
     out = {folder+"manifest.json": manifest(folder, version) for folder in PACK}
+    rolls = Path(__file__).resolve().parents[1]/"build/pose/rolls.animation.json"
+    if not rolls.is_file():
+        raise ValueError("Run tools/convert_epic_rolls.py to build/pose/rolls.animation.json first")
+    out[ROLLS] = rolls.read_bytes()
     atlas, text = {}, []
     with ZipFile(jar) as z:
         out.update(traceur.generate(z, encode))
@@ -197,10 +203,12 @@ def validate(files, version):
     for item, expected in TEXTURES.items():
         if sha256(files[RP+f"textures/items/parcool/{item}.png"]).hexdigest() != expected:
             raise ValueError("Unexpected ParCool equipment sprite")
-    # Pin every non-versioned file, including recipes and localisation.
+    # The four optional Epic Fight tracks have a separate source and fingerprint.
+    if sha256(files[ROLLS]).hexdigest() != ROLL_DIGEST:
+        raise ValueError("Unexpected Epic ParCool combat rolls")
     digest = sha256()
     for name in sorted(names()):
-        if not name.endswith("/manifest.json"):
+        if name != ROLLS and not name.endswith("/manifest.json"):
             digest.update(name.encode()+b"\0"+files[name]+b"\0")
     if digest.hexdigest() != EQUIPMENT_SHA:
         raise ValueError("Equipment files differ from the verified conversion")

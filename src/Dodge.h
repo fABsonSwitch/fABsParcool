@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Motion.h"
+#include "../include/EpicParcoolDodge.h"
 
 #include <cmath>
 #include <numbers>
@@ -24,6 +25,14 @@ struct DodgeDirection {
 // only on its rising edge. Direction and speed are latched at the start.
 class Dodge {
 public:
+    struct Combat {
+        uint64_t actor;
+        int dimension;
+        uint32_t generation;
+        int key, nativeKey;
+        float forwardImpulse, leftImpulse;
+        EpicParcoolDodgeFnV1 exchange;
+    };
     enum class Animation { Back, Right, Left, Front };
     static constexpr int duration = 12;
     static constexpr int protectedTicks = 7;
@@ -38,7 +47,10 @@ public:
     float     startedYaw = 0;
     Animation animation  = Animation::Front;
 
-    constexpr void reset() noexcept { *this = Dodge{}; }
+    void reset() noexcept {
+        cancel();
+        *this = Dodge{};
+    }
 
     [[nodiscard]] constexpr bool protects(bool bypassesArmor) const noexcept {
         return doing && doingTick < protectedTicks && !bypassesArmor;
@@ -52,25 +64,41 @@ public:
     }
 
     void step(Input const& input, Motion& motion, bool held, float forward, float left,
-              float yawDegrees, float playerSpeed, bool allowDodge = true, bool epicCombat = false) noexcept {
+              float yawDegrees, float playerSpeed, bool allowDodge = true, bool epicCombat = false,
+              Combat const* combat = nullptr) noexcept {
         bool const pressed = held && !wasHeld;
         wasHeld = held;
         bool const ready = delay.tick(doing);
         doingTick = doing ? doingTick + 1 : 0;
-        // Epic ParCool suppresses the ordinary charge in battle. The native
-        // EF API cannot verify its equipped dodge slot or debit Roll once on
-        // the host. Yield the whole action to EF so neither pool is mischarged.
-        bool const allowed = input.enabled && allowDodge && !epicCombat && input.standing && input.onGround
+        bool const allowed = input.enabled && allowDodge && input.standing && input.onGround
                           && !input.spectator && !input.flying && !input.fallFlying && !input.inFluid
                           && !motion.exhausted;
         started = finished = false;
         if (doing) {
-            if (allowed && doingTick < duration) return;
+            if (allowed && epicCombat==inBattle && doingTick < duration) return;
             finished = true;
             doing = false;
             x = z = 0;
             return;
         }
+        if (pending.sequence) {
+            if (!allowed || !epicCombat || !combat || !combat->exchange || pending.actor!=combat->actor ||
+                pending.dimension!=combat->dimension || pending.generation!=combat->generation ||
+                pending.key!=combat->key || pending.nativeKey!=combat->nativeKey || ++waitTicks>4) {
+                cancel();
+                return;
+            }
+            auto result = send(EPC_POLL, &pending);
+            if (result==EPC_PENDING) return;
+            pending={};
+            send=nullptr;
+            if (result==EPC_ACCEPTED) {
+                x=offeredX; z=offeredZ;
+                inBattle=started=doing=true;
+            }
+            return;
+        }
+        if (epicCombat && (!combat || !combat->exchange || !combat->key)) return;
         if (!ready || !allowed || !pressed || !std::isfinite(forward) || !std::isfinite(left)
             || !std::isfinite(yawDegrees) || !std::isfinite(playerSpeed) || playerSpeed < 0) return;
         int const f = (forward > 0) - (forward < 0);
@@ -87,13 +115,38 @@ public:
         double const yaw = yawDegrees * (std::numbers::pi / 180.) - static_cast<float>(turn);
         float const speed = startSpeed(playerSpeed);
         if (!std::isfinite(speed)) return;
-        x = -std::sin(yaw) * speed;
-        z =  std::cos(yaw) * speed;
+        auto const dx = -std::sin(yaw) * speed, dz = std::cos(yaw) * speed;
+        if (epicCombat) {
+            // Preserve the initial movement until the integrated host has
+            // arbitrated native skills. Only it can spend Epic Fight stamina.
+            EpicParcoolDodgeV1 q{sizeof(q),1,combat->actor,++sequence,combat->dimension,combat->generation,
+                                 combat->key,combat->nativeKey,combat->forwardImpulse,combat->leftImpulse};
+            if (combat->exchange(EPC_OFFER,&q)==EPC_PENDING) {
+                pending=q; waitTicks=0; send=combat->exchange;
+                offeredX=dx; offeredZ=dz;
+            }
+            return;
+        }
+        inBattle=false;
+        x = dx;
+        z = dz;
         started = doing = true;
         motion.consume(input, startCost);
     }
 
 private:
+    // Only the ParCool-side resolver is retained, never a foreign DLL address.
+    inline static uint64_t sequence{};
+    EpicParcoolDodgeFnV1 send{};
+    EpicParcoolDodgeV1 pending{};
+    int waitTicks{};
+    bool inBattle{};
+    double offeredX{}, offeredZ{};
+    void cancel() noexcept {
+        if (pending.sequence && send) send(EPC_CANCEL,&pending);
+        pending={};
+        send=nullptr;
+    }
     StartDelay delay;
     bool       wasHeld = false;
 };
