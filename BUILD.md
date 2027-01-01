@@ -76,7 +76,8 @@ The source checks work before the client is built. Packaging requires the compil
 ## Verify the staged download
 
 ```powershell
-$version = '0.1.0-dev.24'
+$version = python -B -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('lip.toml').read_text(encoding='utf-8'))['version'])"
+if ($LASTEXITCODE -or !$version) { throw 'Cannot read the client version from lip.toml' }
 $archive = (Resolve-Path "build/dist/fABsParcool-$version-client.zip").Path
 python -B tools/package.py --verify $archive
 $env:PARCOOL_TEST_ZIP = $archive
