@@ -226,6 +226,10 @@ void draw(ll::event::AfterUIRenderEvent& e){
     if(screen!="hud_screen" && screen!="hud.hud_screen")return;
     auto& ui=e.uiRenderContext();
     if(!ui.mClient.isPrimaryClient() || ui.mClient.getOptions().getHideHud())return;
+    UIScene const& current=ui.mCurrentScene;
+    auto const* top=ui.mClient.getTopScene();
+    if(!gameplayLayer(ui.mClient.isInGameInputEnabled(),
+                     top && top!=static_cast<AbstractScene const*>(&current)))return;
     auto cfg=settings::current();
     auto size=e.screenView().mSize.get();
     hook::drawTarget(ui,size.x,size.y);

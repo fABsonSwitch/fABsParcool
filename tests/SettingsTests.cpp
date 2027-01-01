@@ -97,7 +97,8 @@ void exercise(fs::path const& folder) {
     auto file = folder/"parcool.json";
     check(start(folder) && current()==Config{} && fs::exists(file), "fresh settings");
     auto doc = Json::parse(readText(file));
-    check(doc.size()==45 && doc.at("zipline")==true && doc.at("grapple")==true && doc.at("grappleTarget")==true &&
+    check(doc.size()==46 && doc.at("damageWithoutGlove")==true &&
+          doc.at("zipline")==true && doc.at("grapple")==true && doc.at("grappleTarget")==true &&
           doc.at("grappleFov").get<float>()==.6f && doc.at("grappleRoll").get<float>()==.6f &&
           doc.at("actionSounds")==true && doc.at("targetIndicatorSize")==11 && doc.at("ropeSag")==1 &&
           doc.at("menuKey")==VK_END && doc.at("fastMove")==VK_LCONTROL && doc.at("enabled")==true &&
@@ -117,7 +118,7 @@ void exercise(fs::path const& folder) {
     storeText(file,R"({"future":{"data":[1,2]},"fastRun":false})");
     check(start(folder) && !current().fastRun && current().fastSwim,"load missing fields with defaults");
     auto api=callbacks();
-    check(configure(api) && switches.size()==34 && sliders.size()==5 && buttons.size()==3 && commit,
+    check(configure(api) && switches.size()==35 && sliders.size()==5 && buttons.size()==3 && commit,
           "ModMenuBE controls");
     auto sag=sliders.at("ropeSag");
     check(targetSize.get()==11 && sag.get()==1.,"defaults in old profile");
@@ -215,6 +216,10 @@ void exercise(fs::path const& folder) {
     check(current().grapple,"existing settings enable the hook");
     switches.at("grapple").set(0);
     check(current().zipline,"grapple does not disable riding");
+    check(current().damageWithoutGlove,"old profiles retain Java friction damage");
+    switches.at("damageWithoutGlove").set(0);
+    check(!current().damageWithoutGlove && current().zipline && current().slideDown,
+          "turning off friction keeps both actions");
     switches.at("zipline").set(0);
     check(!current().grapple && current().hangDown,"hook does not interfere with grab");
     switches.at("hangDown").set(0);
@@ -264,6 +269,7 @@ void exercise(fs::path const& folder) {
     check(Json::parse(readText(file)).at("future").at("data").size()==2,"preserve unknown fields");
     check(stop() && start(folder) && current()==saved,"all settings survive restart");
     check(!current().zipline,"zipline toggle survives restart");
+    check(!current().damageWithoutGlove,"friction preference survives restart");
     check(targetSize.get()==21 && sag.get()==.75 && !current().actionSounds,"grapple settings survive restart");
     check(current().grappleFov==.25f && current().grappleRoll==0.f,"independent camera settings survive restart");
     moveHud(-.1f,1.3f);
@@ -300,6 +306,7 @@ void exercise(fs::path const& folder) {
                      R"({"dive":1})", R"({"skydive":0})", R"({"hideInBlock":1})",
                      R"({"hangOn":1})", R"({"climbUp":0})", R"({"castaway":1})", R"({"hangKey":2})",
                      R"({"hangDown":1})", R"({"poleClimb":null})", R"({"slideDown":"true"})",
+                     R"({"damageWithoutGlove":1})",
                      R"({"menuKey":76})", R"({"menuKey":77})", R"({"menuKey":119})", R"({"menuKey":80})",
                      R"({"fastMove":162.0})", R"({"fastMove":4294967458})", R"({"enabled":"off"})",
                      R"({"hudX":0.4})", R"({"hudX":0,"hudY":2})", R"({"hudX":true,"hudY":0})"}) {
@@ -320,7 +327,7 @@ int main() {
         if (!fs::create_directory(folder)) return 2;
         parcool::settings::exercise(folder);
         if (!fs::remove(folder)) return 3;
-        std::cout<<"PASS ParCool settings, 34 toggles, 5 bindings, 5 sliders, marker size, 3 buttons, persistence and invalid input\n";
+        std::cout<<"PASS ParCool settings, 35 toggles, 5 bindings, 5 sliders, marker size, 3 buttons, persistence and invalid input\n";
         return 0;
     } catch (std::exception const& error) {
         std::cerr<<"FAIL "<<error.what()<<'\n';

@@ -140,6 +140,11 @@ void host() {
 }
 }
 int main() {
+    for(int tick=0;tick<20;++tick) {
+        CHECK(parcool::poweredFrictionTick(true,true,tick)==(tick%4==0));
+        CHECK(!parcool::poweredFrictionTick(false,true,tick));
+        CHECK(!parcool::poweredFrictionTick(true,false,tick));
+    }
     struct Body { int mInvulnerableTime; } original{9}, other{2};
     Body* active=&original;
     auto lookup=[&]{return active;};

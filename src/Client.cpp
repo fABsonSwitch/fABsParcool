@@ -113,6 +113,7 @@ struct Host {
     bool alongWall{};
     bool hookMotion{};
     bool zipline{},powered{};
+    bool damageWithoutGlove{true};
     SlideDown::Host sliding{};
     bool slideStart{};
     std::optional<obstacle::Vector> ledgePoint;
@@ -334,6 +335,7 @@ void local(LocalPlayer& p) {
         }
         input.runBlocked=input.runBlocked || crawl::doing() || dodgeState.doing || dive.doing || wasOnLedge;
         host.control=input.enabled;
+        host.damageWithoutGlove=cfg.damageWithoutGlove;
         auto v=p.getPosDelta();
         bool canCharge=cfg.chargeJump && has(Skill::ChargeJump) && !wasOnLedge;
         bool canLeap=cfg.longJump && has(Skill::LongJump) && !wasOnLedge;
@@ -639,7 +641,8 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         }
         auto protectedHands=[&]{return isGlove(getArmor(SharedTypes::Legacy::ArmorSlot::Torso)) ||
                     isGlove(getSelectedItem()) || isGlove(getOffhandSlot());};
-        if(control && host.zipline && host.powered && mTickCount%4==0 && !protectedHands())frictionDamage=.3f;
+        if(control && host.zipline && poweredFrictionTick(host.damageWithoutGlove,host.powered,mTickCount) &&
+           !protectedHands())frictionDamage=.3f;
         if(control && descent.doing && !isOnGround() && !isFlying() && !isGliding() && !isInWater()){
             Wall::Frame localWall{};
             try{localWall=Wall::sample(*this,false,false);}catch(...){}
@@ -651,7 +654,7 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
                 }
                 bool const equipped=protectedHands();
                 float distance=getFallDistance();
-                frictionDamage=host.sliding.tick(distance,localWall.friction,equipped,true,
+                frictionDamage=host.sliding.tick(distance,localWall.friction,equipped,host.damageWithoutGlove,
                     SlideDown::deceleration+(equipped?.1:0.));
                 setFallDistance(distance);
             }

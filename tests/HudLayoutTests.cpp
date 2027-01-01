@@ -3,6 +3,8 @@
 #include <iostream>
 using namespace parcool::hud;
 int main() {
+    static_assert(gameplayLayer(true,false) && gameplayLayer(true,true));
+    static_assert(gameplayLayer(false,false) && !gameplayLayer(false,true));
     int count=0;
     for(int w: {160,320,640,645,960,1720,1920,3440}) for(int h: {125,180,360,480,696,1080,1440}) {
         Position p{};
