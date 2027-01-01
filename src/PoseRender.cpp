@@ -129,6 +129,7 @@ struct Edit {
     pose::Sample frame;
     rig::Channels rest{}, saved{}, target{};
     bool written{}, entityHead{};
+    rig::CapeMount cape{};
 
     bool apply(Bones& bones) noexcept {
         if (bones.size()!=count) return false;
@@ -153,6 +154,16 @@ struct Edit {
             head=BoneAnimationRelativeMode::Parent;
         }
         for (unsigned i=0;i<rig::written;++i) write(*bones[layout[i]].mTransform,target[i]);
+        if(cape.index>=0) {
+            auto& b=bones[std::size_t(cape.index)];
+            if(rig::same(b.mName->getString(),"cape")) {
+                write(*b.mTransform,cape.pin(channels(*b.mTransform)));
+                if(b.mRotationRelativeMode==BoneAnimationRelativeMode::Entity) {
+                    cape.entity=true;
+                    b.mRotationRelativeMode=BoneAnimationRelativeMode::Parent;
+                }
+            }
+        }
         written=true;
         return true;
     }
@@ -160,6 +171,14 @@ struct Edit {
         if (!written) return;
         for (auto& [id,bones]:*owner->mBoneOrientations) {
             if (id!=key || bones.size()!=count) continue;
+            if(cape.pinned) {
+                auto& b=bones[std::size_t(cape.index)];
+                if(rig::same(b.mName->getString(),"cape")) {
+                    write(*b.mTransform,cape.restore(channels(*b.mTransform)));
+                    if(cape.entity && b.mRotationRelativeMode==BoneAnimationRelativeMode::Parent)
+                        b.mRotationRelativeMode=BoneAnimationRelativeMode::Entity;
+                }
+            }
             for (unsigned i=0;i<rig::written;++i) {
                 auto& bone=bones[layout[i]];
                 if (!rig::same(bone.mName->getString(),rig::names[i])) continue;
@@ -238,6 +257,7 @@ struct Scope {
         rig::Layout layout{};
         if (!rig::identify({nodes.data(),n},int(key),layout)) return;
         Edit edit{actor->mAnimationComponent,key,serial,n,layout,frame};
+        edit.cape.find({nodes.data(),n},layout,int(key));
         for (unsigned i=0;i<rig::written;++i) edit.rest[i]=nodes[layout[i]].rest;
         if (!enabled || generation!=epoch.load()) return;
         edits.push_back(std::move(edit));

@@ -31,6 +31,43 @@ inline bool same(std::string_view name, std::string_view wanted) noexcept {
     return true;
 }
 
+// Only anchor the native cape. A cloth renderer may already have hidden it
+// with a scale mask, so leave both the flap rotations and scale alone.
+struct CapeMount {
+    int index{-1};
+    Raw saved{},rest{};
+    bool pinned{},entity{};
+    void find(std::span<Node const> nodes,Layout const& layout,int hierarchy) noexcept {
+        *this={};
+        if(layout[Torso]<0)return;
+        for(std::size_t i=0;i<nodes.size();++i) {
+            auto const& node=nodes[i];
+            if(!same(node.name,"cape") || (node.hierarchy!=-1 && node.hierarchy!=hierarchy))continue;
+            if(node.parent==-2) {
+                constexpr Raw pivot{0,0,3,0,0,0};
+                bool matches=true;
+                for(unsigned j=0;j<6;++j)matches&=std::abs(node.rest[j]-pivot[j])<=.002f;
+                if(!matches)continue;
+            }else if(node.parent!=layout[Torso])continue;
+            if(index!=-1){index=-1;return;}
+            index=int(i);
+            rest=node.rest;
+        }
+    }
+    Raw pin(Raw now) noexcept {
+        for(unsigned j=0;j<3;++j) {
+            if(!pinned || now[j]!=rest[j])saved[j]=now[j];
+            now[j]=rest[j];
+        }
+        pinned=true;
+        return now;
+    }
+    Raw restore(Raw now) const noexcept {
+        if(pinned)for(unsigned j=0;j<3;++j)if(now[j]==rest[j])now[j]=saved[j];
+        return now;
+    }
+};
+
 inline bool identify(std::span<Node const> bones, int hierarchy, Layout& result) noexcept {
     if ((bones.size()!=17 && bones.size()!=22 && bones.size()!=26) || hierarchy < 0) return false;
     result.fill(-1);
