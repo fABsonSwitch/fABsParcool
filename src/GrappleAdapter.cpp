@@ -1,6 +1,7 @@
 #include "GrappleAdapter.h"
 #include "Grapple.h"
 #include "GrappleInput.h"
+#include "GrappleCamera.h"
 
 #include "mc/client/game/IClientInstance.h"
 #include "mc/client/input/KeyboardRemappingLayout.h"
@@ -23,6 +24,8 @@ namespace parcool::hook {
 void publishCable(LocalPlayer&,grapple::Grapple const&);
 void clearCable() noexcept;
 void publishTarget(LocalPlayer&,grapple::Point);
+void publishCamera(LocalPlayer&,grapple::CameraMotion const&);
+void clearCamera() noexcept;
 namespace {
 using namespace grapple;
 using Cell=std::array<int,3>;
@@ -86,6 +89,7 @@ struct Blocks {
 };
 
 Grapple action;
+CameraMotion cameraMotion;
 Preview preview;
 constexpr Rules cfg{};
 Controls controls;
@@ -118,13 +122,15 @@ bool key(int code,bool down) noexcept {
 }
 
 void reset() noexcept {
+    if(cameraMotion.visible())clearCamera();
+    cameraMotion={};
     clearCable();
     preview={};
     controls.sample({});
     action={};
 }
 
-Result local(LocalPlayer& p,Frame const& f) noexcept {
+static Result simulate(LocalPlayer& p,Frame const& f) noexcept {
     try {
         if(!f.enabled || p.isFlying() || p.isSpectator()) {reset();return {};}
         auto const& item=p.getSelectedItem();
@@ -183,5 +189,24 @@ Result local(LocalPlayer& p,Frame const& f) noexcept {
         reset();
         return {};
     }
+}
+Result local(LocalPlayer& p,Frame const& f) noexcept {
+    auto result=simulate(p,f);
+    // Continue to decay through preview and idle ticks, even after changing
+    // items. Avoid camera reads and publications outside of a swing.
+    if(result.attached || action.momentumTicks>0 || cameraMotion.visible()) {
+        try {
+            Point toward{},look{};
+            if(result.attached) {
+                toward=sub(action.rope.pivot,point(p.getFeetPos()));
+                look=obstacle::horizontal(p.getRotation().y,1.);
+            }
+            cameraMotion.advance(result.attached,action.momentumTicks>0,
+                result.velocity.value_or(point(p.getPosDelta())),toward,look);
+            if(cameraMotion.visible())publishCamera(p,cameraMotion);
+            else clearCamera();
+        } catch(...) {cameraMotion={};clearCamera();}
+    }
+    return result;
 }
 } // namespace parcool::hook

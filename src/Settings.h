@@ -31,6 +31,7 @@ struct Config {
     bool actionSounds{true};
     int targetIndicatorSize{11};
     float ropeSag{1.f};
+    float grappleFov{.6f},grappleRoll{.6f};
     int hangKey{0xba}; // VK_OEM_1 on Windows
     int crawlKey{'F'};
     int dodgeKey{0xC0}; // VK_OEM_3 (backtick on US keyboards)

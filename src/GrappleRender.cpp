@@ -1,5 +1,7 @@
 #include "GrappleAdapter.h"
 #include "GrappleMesh.h"
+#include "GrappleCamera.h"
+#include <glm/gtc/matrix_transform.hpp>
 #include "Settings.h"
 #include "ll/api/memory/Hook.h"
 #include "ll/api/event/render/UIRenderEvent.h"
@@ -53,6 +55,54 @@ using Marker=std::array<float,2>;
 constexpr Marker hidden{-1.f,-1.f};
 std::atomic<Marker> marker{hidden};
 std::atomic_uint64_t casts{},draws{},failed{},firstDraws{};
+struct CameraFrame {
+    LocalPlayer* player{};
+    uintptr_t level{};
+    uint64_t actor{};
+    int dimension{};
+    CameraMotion motion{};
+    float fov{},roll{};
+};
+std::atomic<CameraFrame> cameraFrame{};
+std::atomic_bool cameraActive{};
+std::atomic_uint64_t fovFrames{},bankFrames{};
+bool cableInstalled{},fovInstalled{},bankInstalled{};
+
+bool matches(IClientInstance& client,CameraFrame const& frame) {
+    auto* player=client.getLocalPlayer();
+    if(!player || player!=frame.player || !player->hasRuntimeID() || !player->mLevel ||
+       uint64_t(player->getRuntimeID().rawID)!=frame.actor || int(player->getDimensionId())!=frame.dimension ||
+       reinterpret_cast<uintptr_t>(&player->getLevel())!=frame.level)return false;
+    auto* camera=client.getCameraActor();
+    if(!camera)camera=client.getCameraTargetActor();
+    return camera==player;
+}
+
+// Preserve the camera selected by Moves or the game. Modify only the
+// variable world FOV, never the fixed first-person hand projection.
+LL_TYPE_INSTANCE_HOOK(GrappleFov,ll::memory::HookPriority::Low,LevelRendererPlayer,
+    &LevelRendererPlayer::getFov,float,float alpha,bool variable) {
+    float value=origin(alpha,variable);
+    if(!variable || !cameraActive.load() || !(alpha>=0 && alpha<=1) || !std::isfinite(value))return value;
+    auto frame=cameraFrame.load();
+    float scale=frame.motion.fovScale(alpha,frame.fov);
+    if(scale==1.f || !matches(mClientInstance,frame))return value;
+    ++fovFrames;
+    return value*scale;
+}
+
+LL_TYPE_INSTANCE_HOOK(GrappleBank,ll::memory::HookPriority::Low,LevelRendererPlayer,
+    &LevelRendererPlayer::setupCamera,void,::mce::Camera& camera,float alpha) {
+    origin(camera,alpha);
+    if(!cameraActive.load() || !(alpha>=0 && alpha<=1) || &camera!=&mClientInstance.getCamera())return;
+    auto frame=cameraFrame.load();
+    float roll=frame.motion.rollDegrees(alpha,frame.roll);
+    if(roll==0.f || !matches(mClientInstance,frame) || camera.viewMatrixStack->stack->empty())return;
+    auto& view=*camera.viewMatrixStack->getTop()._m;
+    view=glm::rotate(glm::mat4{1.f},glm::radians(roll),glm::vec3{0,0,1})*view;
+    camera.updateViewMatrixDependencies();
+    ++bankFrames;
+}
 template<class V> Point unpack(V const& p){return {p.x,p.y,p.z};}
 
 bool submit(BaseActorRenderContext& ctx,Point eye,char const* path,std::span<RopeVertex const> data) {
@@ -196,13 +246,33 @@ void publishCable(LocalPlayer& p,grapple::Grapple const& state) {
     active.store(std::move(f),std::memory_order_release);
 }
 void clearCable() noexcept {active.store(nullptr);marker.store(hidden);}
+void clearCamera() noexcept {cameraActive.store(false);}
+void publishCamera(LocalPlayer& p,CameraMotion const& motion) {
+    auto cfg=settings::current();
+    if(!p.hasRuntimeID() || !(cfg.grappleFov>0 || cfg.grappleRoll>0)){clearCamera();return;}
+    cameraFrame.store({&p,reinterpret_cast<uintptr_t>(&p.getLevel()),uint64_t(p.getRuntimeID().rawID),
+                       int(p.getDimensionId()),motion,cfg.grappleFov,cfg.grappleRoll});
+    cameraActive.store(true);
+}
 bool startRenderer() noexcept {
-    try {return CablePass::hook()>=0;}catch(...){return false;}
+    try {
+        cableInstalled=CablePass::hook()>=0;
+        if(cableInstalled)fovInstalled=GrappleFov::hook()>=0;
+        if(fovInstalled)bankInstalled=GrappleBank::hook()>=0;
+        if(bankInstalled)return true;
+    }catch(...) {}
+    stopRenderer();
+    return false;
 }
 bool stopRenderer() noexcept {
     clearCable();
+    clearCamera();
     try {
-        if(!CablePass::unhook())return false;
+        if(bankInstalled && GrappleBank::unhook())bankInstalled=false;
+        if(fovInstalled && GrappleFov::unhook())fovInstalled=false;
+        if(cableInstalled && CablePass::unhook())cableInstalled=false;
+        if(bankInstalled || fovInstalled || cableInstalled)return false;
+        ll::mod::NativeMod::current()->getLogger().info("Grapple camera FOV passes {}, bank passes {}",fovFrames.load(),bankFrames.load());
         ll::mod::NativeMod::current()->getLogger().info("Grapple casts {}, draws {}, first person {}, failed {}",
             casts.load(),draws.load(),firstDraws.load(),failed.load());
         return true;

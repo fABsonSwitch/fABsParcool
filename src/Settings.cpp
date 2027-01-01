@@ -93,6 +93,12 @@ Toggle display[]{
     {"hideAutomatically", "Hide automatically", "Hide the stamina display when it is no longer needed.", &Config::hideAutomatically},
     {"showStatus", "Show status", "Show movement status indicators.", &Config::showStatus}
 };
+struct ViewControl { Text key, label, tip; float Config::*field; double maximum; };
+ViewControl grappleView[]{
+    {"ropeSag","Rope sag","Set to zero to keep loose rope straight.",&Config::ropeSag,2.},
+    {"grappleFov","Speed field of view","Widen the view with horizontal speed during a swing and after release. Zero disables zoom changes.",&Config::grappleFov,1.},
+    {"grappleRoll","Camera lean","Tilt toward the grapple point while swinging. Zero keeps the horizon level.",&Config::grappleRoll,1.}
+};
 struct Axis { Text key, label, tip; float Config::*field; float initial; };
 Axis axes[]{
     {"hudX", "Horizontal position", "Percentage from the left edge of the safe area.", &Config::hudX, .5f},
@@ -117,11 +123,12 @@ Config decode(Json const& source) {
             throw std::invalid_argument("Grapple target size outside 3 to 64");
         cfg.targetIndicatorSize = size.get<int>();
     }
-    if (source.contains("ropeSag")) {
-        auto const& sag = source.at("ropeSag");
-        if (!sag.is_number() || !std::isfinite(sag.get<double>()) || sag < 0 || sag > 2)
-            throw std::invalid_argument("Rope sag outside 0 to 2");
-        cfg.ropeSag = sag.get<float>();
+    for (auto const& control : grappleView) {
+        if (!source.contains(control.key)) continue;
+        auto const& value = source.at(control.key);
+        if (!value.is_number() || !std::isfinite(value.get<double>()) || value < 0 || value > control.maximum)
+            throw std::invalid_argument("Invalid grappling hook setting");
+        cfg.*control.field = value.get<float>();
     }
     for (auto const& option : toggles) {
         if (source.contains(option.key)) cfg.*option.field = source.at(option.key).get<bool>();
@@ -154,7 +161,7 @@ Config decode(Json const& source) {
 void write(fs::path const& target, Json& original, Config const& cfg) {
     Json next = original;
     next["targetIndicatorSize"] = cfg.targetIndicatorSize;
-    next["ropeSag"] = cfg.ropeSag;
+    for (auto const& control : grappleView) next[control.key] = cfg.*control.field;
     for (auto const& option : toggles) next[option.key] = cfg.*option.field;
     for (auto const& option : display) next[option.key] = cfg.*option.field;
     for (auto const& axis : axes) next[axis.key] = cfg.*axis.field;
@@ -261,11 +268,15 @@ void setTargetSize(void*, int64_t size) noexcept {
     cfg.targetIndicatorSize = static_cast<int>(size);
     state.store(cfg);
 }
-void setRopeSag(void*, double sag) noexcept {
-    if (!std::isfinite(sag) || sag < 0 || sag > 2) return;
+double getViewControl(void* data) noexcept {
+    return current().*(static_cast<ViewControl*>(data)->field);
+}
+void setViewControl(void* data, double value) noexcept {
+    auto const& control = *static_cast<ViewControl*>(data);
+    if (!std::isfinite(value) || value < 0 || value > control.maximum) return;
     std::lock_guard guard(lock);
     auto cfg = current();
-    cfg.ropeSag = static_cast<float>(sag);
+    cfg.*control.field = static_cast<float>(value);
     state.store(cfg);
 }
 
@@ -283,9 +294,10 @@ bool configure(Api const& api) {
                        [](void*) { pending.store(Request::learn); }, nullptr)) return false;
     if (!api.addCategory(id, "grappleView", "Grappling hook") ||
         !api.addInt(id, "targetIndicatorSize", "Target size", "Size of the landing marker in HUD pixels.",
-                    3, 64, [](void*) -> int64_t { return current().targetIndicatorSize; }, setTargetSize, nullptr) ||
-        !api.addFloat(id, "ropeSag", "Rope sag", "Set to zero to keep loose rope straight.",
-                      0., 2., .05, "%.2f", [](void*) -> double { return current().ropeSag; }, setRopeSag, nullptr)) return false;
+                    3, 64, [](void*) -> int64_t { return current().targetIndicatorSize; }, setTargetSize, nullptr)) return false;
+    for (auto& control : grappleView)
+        if (!api.addFloat(id, control.key, control.label, control.tip, 0., control.maximum, .05, "%.2f",
+                          getViewControl, setViewControl, &control)) return false;
     if (!api.addCategory(id, "hud", "Stamina HUD")) return false;
     for (auto& t : display)
         if (!api.addBool(id, t.key, t.label, t.hint, getToggle, setToggle, &t)) return false;

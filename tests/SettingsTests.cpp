@@ -68,8 +68,8 @@ Api callbacks() {
     };
     api.addFloat = [](Text, Text key, Text, Text, double minimum, double maximum, double step, Text format,
                       Api::Get<double> get, Api::Set<double> set, void* data) -> int {
-        if (std::string_view(key)=="ropeSag")
-            return minimum==0 && maximum==2 && step==.05 &&
+        if (std::string_view(key)=="ropeSag" || std::string_view(key)=="grappleFov" || std::string_view(key)=="grappleRoll")
+            return minimum==0 && maximum==(std::string_view(key)=="ropeSag"?2.:1.) && step==.05 &&
                    sliders.emplace(key, Widget<double>{get,set,data}).second;
         return minimum == 0 && maximum == 100 && step == .5 && std::string_view(format) == "%.1f%%" &&
                sliders.emplace(key, Widget<double>{get, set, data}).second;
@@ -97,7 +97,8 @@ void exercise(fs::path const& folder) {
     auto file = folder/"parcool.json";
     check(start(folder) && current()==Config{} && fs::exists(file), "fresh settings");
     auto doc = Json::parse(readText(file));
-    check(doc.size()==42 && doc.at("grapple")==true && doc.at("grappleTarget")==true &&
+    check(doc.size()==44 && doc.at("grapple")==true && doc.at("grappleTarget")==true &&
+          doc.at("grappleFov").get<float>()==.6f && doc.at("grappleRoll").get<float>()==.6f &&
           doc.at("actionSounds")==true && doc.at("targetIndicatorSize")==11 && doc.at("ropeSag")==1 &&
           doc.at("menuKey")==VK_END && doc.at("fastMove")==VK_LCONTROL && doc.at("enabled")==true &&
           doc.at("hangDown")==true && doc.at("poleClimb")==true && doc.at("slideDown")==true &&
@@ -116,7 +117,7 @@ void exercise(fs::path const& folder) {
     storeText(file,R"({"future":{"data":[1,2]},"fastRun":false})");
     check(start(folder) && !current().fastRun && current().fastSwim,"load missing fields with defaults");
     auto api=callbacks();
-    check(configure(api) && switches.size()==33 && sliders.size()==3 && buttons.size()==3 && commit,
+    check(configure(api) && switches.size()==33 && sliders.size()==5 && buttons.size()==3 && commit,
           "ModMenuBE controls");
     auto sag=sliders.at("ropeSag");
     check(targetSize.get()==11 && sag.get()==1.,"defaults in old profile");
@@ -127,6 +128,10 @@ void exercise(fs::path const& folder) {
     for (double v : {-.01,2.01,std::numeric_limits<double>::quiet_NaN()}) sag.set(v);
     check(targetSize.get()==64 && sag.get()==2. && current().hudX==-1.f,"bounds and HUD independence");
     targetSize.set(21); sag.set(.75);
+    sliders.at("grappleRoll").set(0.);
+    sliders.at("grappleFov").set(.25);
+    sliders.at("grappleRoll").set(-.1);
+    sliders.at("grappleFov").set(1.1);
     switches.at("actionSounds").set(0);
     for (auto const& [key, option] : switches) {
         auto startValue=option.get();
@@ -257,6 +262,7 @@ void exercise(fs::path const& folder) {
     check(Json::parse(readText(file)).at("future").at("data").size()==2,"preserve unknown fields");
     check(stop() && start(folder) && current()==saved,"all settings survive restart");
     check(targetSize.get()==21 && sag.get()==.75 && !current().actionSounds,"grapple settings survive restart");
+    check(current().grappleFov==.25f && current().grappleRoll==0.f,"independent camera settings survive restart");
     moveHud(-.1f,1.3f);
     check(current().hudX==0 && current().hudY==1,"clamp editor coordinates");
     moveHud(.25f,.75f);
@@ -279,6 +285,7 @@ void exercise(fs::path const& folder) {
     buttons.at("learn")(nullptr);
     check(stop() && !takeLearnRequest(),"unload clears pending events");
     for (Text bad : {"", "[]", "{", R"({"fastMove":17})", R"({"fastMove":65})",
+                     R"({"grappleRoll":-1})", R"({"grappleFov":1.01})", R"({"grappleFov":"1"})",
                      R"({"targetIndicatorSize":2})", R"({"targetIndicatorSize":65})", R"({"targetIndicatorSize":4.5})",
                      R"({"ropeSag":-0.1})", R"({"ropeSag":2.1})", R"({"ropeSag":true})", R"({"actionSounds":0})",
                      R"({"crawlKey":17})", R"({"crawlKey":70.0})", R"({"crawl":1})",
@@ -310,7 +317,7 @@ int main() {
         if (!fs::create_directory(folder)) return 2;
         parcool::settings::exercise(folder);
         if (!fs::remove(folder)) return 3;
-        std::cout<<"PASS ParCool settings, 33 toggles, 5 bindings, 3 sliders, marker size, 3 buttons, persistence and invalid input\n";
+        std::cout<<"PASS ParCool settings, 33 toggles, 5 bindings, 5 sliders, marker size, 3 buttons, persistence and invalid input\n";
         return 0;
     } catch (std::exception const& error) {
         std::cerr<<"FAIL "<<error.what()<<'\n';

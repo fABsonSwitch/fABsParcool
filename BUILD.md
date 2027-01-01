@@ -14,7 +14,8 @@ With JDK 21 or later and MSVC on PATH, run these from the project root. The firs
 
 ```powershell
 python -B tests/grapple/reference.py "$env:PARCOOL_JAR"
-foreach ($name in 'GrapplePhysicsTests','GrappleGeometryTests','GrappleTests','GrappleInputTests','GrapplePathTests') {
+python -B tests/grapple/camera.py "$env:PARCOOL_JAR"
+foreach ($name in 'GrapplePhysicsTests','GrappleGeometryTests','GrappleTests','GrappleInputTests','GrapplePathTests','GrappleCameraTests','GrappleMeshTests','PoseGrappleTests') {
     cl /nologo /std:c++20 /EHsc /W4 /WX /O2 "tests/$name.cpp" "/Fobuild/motion/$name.obj" "/Febuild/motion/$name.exe"
     if ($LASTEXITCODE) { throw "$name failed to compile" }
     & "./build/motion/$name.exe"
@@ -47,7 +48,7 @@ The source checks work before the client is built. Packaging requires the compil
 ## Verify the staged download
 
 ```powershell
-$version = '0.1.0-dev.22'
+$version = '0.1.0-dev.23'
 $archive = (Resolve-Path "build/dist/fABsParcool-$version-client.zip").Path
 python -B tools/package.py --verify $archive
 $env:PARCOOL_TEST_ZIP = $archive
