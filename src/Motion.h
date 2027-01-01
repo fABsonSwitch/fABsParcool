@@ -72,7 +72,7 @@ public:
         recoveryDelay = 30;
     }
 
-    constexpr void step(Input const& input) noexcept {
+    constexpr void beginTick(Input const& input) noexcept {
         // ActionProcessor runs local stamina recovery before action gates.
         bool const infinite = input.infinite || input.spectator;
         if (input.useStamina) {
@@ -82,7 +82,9 @@ public:
             exhausted     = false;
             recoveryDelay = 0;
         }
+    }
 
+    constexpr void stepLocomotion(Input const& input) noexcept {
         bool const eligible = input.enabled && !input.spectator && !input.flying && !input.fallFlying && !exhausted
                            && input.fastMove && !input.slowed;
 
@@ -98,6 +100,11 @@ public:
         // Both actions cost 0 on start/finish and 2 on each working tick,
         // including the first. Exhaustion blocks the next eligibility check.
         if (running || swimming) consume(input, workingCost);
+    }
+
+    constexpr void step(Input const& input) noexcept {
+        beginTick(input);
+        stepLocomotion(input);
     }
 
 private:

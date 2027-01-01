@@ -7,6 +7,39 @@ using namespace parcool::cover;
 static int checks;
 #define CHECK(...) do { if(!(__VA_ARGS__)){std::printf("failure line %d\n",__LINE__);std::exit(1);}++checks;}while(false)
 int main(){
+    // A dive landing cannot be retried. The very tick that clears exhaustion
+    // must see the new value even though locomotion is evaluated later.
+    for(bool worn:{false,true})for(bool boots:{false,true})for(bool ground:{false,true})
+    for(int mode:{0,1,2}) {
+        parcool::Motion m;
+        parcool::Input in;
+        in.onGround=ground;
+        m.equipment(worn,boots);
+        m.consume(in,m.staminaLimit);
+        CHECK(m.exhausted && m.stamina==0);
+        State action;
+        for(int t=0;t<3;++t){
+            m.step(in);
+            CHECK(!action.tick(!m.exhausted,false,false,false,false,false,[]{return true;}));
+        }
+        if(mode==0){
+            int gain=ground?10:4;
+            int fullTick=29+m.staminaLimit/gain;
+            for(int t=4;t<=fullTick;++t){
+                m.beginTick(in);
+                CHECK(m.exhausted && m.stamina==(t<30?0:(t-29)*gain));
+                m.stepLocomotion(in);
+            }
+            CHECK(m.stamina==m.staminaLimit);
+        }else if(mode==1)in.useStamina=false;
+        else in.infinite=true;
+        m.beginTick(in);
+        CHECK(!m.exhausted && m.stamina==(mode==2?50:m.staminaLimit));
+        CHECK(action.tick(!m.exhausted,true,false,false,false,false,[]{return true;}));
+        int before=m.stamina;
+        m.stepLocomotion(in);
+        CHECK(m.stamina==before);
+    }
     int clientShape{},clientMotion{},hostShape{},hostMotion{};
     for(auto const centerPoint:{Point{612.5,146,-3517.5},Point{614,146,-3516.5}}){
         Area sample{{},{},{612.5,146,-3516.4},centerPoint,true,0};

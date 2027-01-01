@@ -328,6 +328,12 @@ void local(LocalPlayer& p) {
         input.allowRun=cfg.fastRun && has(Skill::Run);
         input.allowSwim=cfg.fastSwim && has(Skill::Swim);
         input.enabled=input.enabled && host.ready;
+        // ActionProcessor updates the equipment-dependent limit and recovers
+        // stamina before any action checks, including a one-tick dive landing.
+        bool const worn=isGlove(p.getArmor(SharedTypes::Legacy::ArmorSlot::Torso));
+        auto const& footwear=p.getArmor(SharedTypes::Legacy::ArmorSlot::Feet);
+        motion.equipment(worn,playable && !footwear.isNull() && footwear.getTypeName()=="parcool:traceur_boots");
+        motion.beginTick(input);
         bool const wasHiding=cover::active();
         bool const diveLanding=input.onGround && dive.doing;
         bool const wasOnLedge=ledgeState.controlling() || barState.doing || barState.moving || poleState.doing;
@@ -367,9 +373,6 @@ void local(LocalPlayer& p) {
         auto const feet=p.getFeetPos();
         auto const& vector=*p.mBuiltInComponents->mStateVectorComponent;
         auto const& shape=p.getAABB();
-        bool const worn=isGlove(p.getArmor(SharedTypes::Legacy::ArmorSlot::Torso));
-        auto const& footwear=p.getArmor(SharedTypes::Legacy::ArmorSlot::Feet);
-        motion.equipment(worn,playable && !footwear.isNull() && footwear.getTypeName()=="parcool:traceur_boots");
         std::optional<zipline::Point> cablePoint;
         auto cables=zipline::snapshot();
         if(cfg.zipline && input.enabled && !inCover && !input.flying && !input.fallFlying &&
@@ -411,7 +414,7 @@ void local(LocalPlayer& p) {
                 host.launchY=p.getFeetPos().y;
             }
         }
-        motion.step(input);
+        motion.stepLocomotion(input);
         wall.local(p,input,motion,sprint,jump,takeoff,cfg.wallJump && has(Skill::WallJump),
                    cfg.wallRun && has(Skill::WallRun),crawl::doing() || vault.doing || horizontal.doing || wasOnLedge || cablePoint.has_value());
         if(wall.jumped || wall.ran){
