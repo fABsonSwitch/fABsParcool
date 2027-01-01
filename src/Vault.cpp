@@ -8,6 +8,7 @@
 #include <vector>
 
 namespace parcool {
+using obstacle::Vector;
 namespace {
 obstacle::Box boxOf(::AABB const& b) noexcept {
     return {
@@ -32,6 +33,7 @@ void Vault::local(
     Input const&       input,
     Motion&            motion,
     SuperSprint const& sprint,
+    Vector const&      moved,
     float              playerSpeed,
     int                random8,
     bool               allowVault
@@ -40,11 +42,10 @@ void Vault::local(
         Frame frame{};
         if (allowVault && input.enabled && sprint.doing) {
             auto const& pos  = player.getPosition();
-            auto const& prev = *player.mBuiltInComponents->mStateVectorComponent->mPosPrev;
             frame.body       = boxOf(player.getAABB());
             frame.position   = {pos.x, pos.y, pos.z};
-            frame.dx         = double(pos.x) - prev.x;
-            frame.dz         = double(pos.z) - prev.z;
+            frame.dx         = moved[0];
+            frame.dz         = moved[2];
             // Limit broad-phase work for extreme or invalid modifiers.
             // Even at speed 2 the longest sweep is under 22 blocks.
             frame.speed      = playerSpeed <= 2.f ? playerSpeed : 0.f;

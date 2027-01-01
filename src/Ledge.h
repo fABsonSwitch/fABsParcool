@@ -68,10 +68,11 @@ struct Ledge {
         bool const canHang=permitted && k.allowHang && !cooldown && !in.swimming && (in.standing || in.slowed);
         if(exit.type!=Type::None){
             bool const cast=exit.type==Type::Castaway;
-            if(!permitted || (cast?(!k.allowCast || in.onGround || !in.standing):!k.allowClimb)){
-                exit.reset();
-            }else if(!exit.active(++age)){
-                if(exit.type==Type::Jump){
+            bool const ended=!permitted || (cast?(!k.allowCast || in.onGround || !in.standing):!k.allowClimb);
+            if(ended || !exit.active(++age)){
+                // Java gives the jump its lift on every stop. Paying with the
+                // last stamina stops it after one tick, but still clears the ledge.
+                if(exit.type==Type::Jump && in.enabled && !in.spectator && !in.flying && !in.fallFlying){
                     out.launch=true;
                     out.velocity=exit.stopVelocity(feet,delta);
                 }

@@ -138,11 +138,39 @@ void swing() {
     in.fluid=true;
     CHECK(g.stop(in,cfg,false)==scale(g.velocity,.25));
 }
+
+// A jump can open a glider on the tick that lets go of the rope.
+void glider() {
+    Rules cfg;
+    World world{};
+    for (bool jump : {false,true}) {
+        Input in{};
+        in.held=true;
+        Grapple g;
+        g.fire(in.aim,Hit{{0.,1.4,10.}},cfg);
+        g.phase=Phase::Attached;
+        g.velocity={.3,.1,.9};
+        in.fallFlying=true;
+        in.jumpPressed=jump;
+        auto expected=jump ? clampSpeed(Point{.3,.1+cfg.boost,.9},cfg.maxSpeed) : g.velocity;
+        CHECK(g.step(in,cfg,world)==expected && g.phase==Phase::Idle && g.momentumTicks==30);
+        in.jumpPressed=false;
+        in.aim.velocity=expected;
+        CHECK(!g.step(in,cfg,world) && g.momentumTicks==0);
+        in.attackPressed=true;
+        CHECK(!g.step(in,cfg,world) && g.phase==Phase::Idle);
+        // A hook still in the air ends without changing the speed.
+        in.attackPressed=false;
+        g.fire(in.aim,Hit{{0.,1.4,10.}},cfg);
+        CHECK(!g.step(in,cfg,world) && g.phase==Phase::Idle && g.momentumTicks==0);
+    }
+}
 }
 
 int main(){
     targeting();
     flight();
     swing();
+    glider();
     std::printf("PASS %d grapple targeting, flight, pull, release and momentum checks\n",checks);
 }

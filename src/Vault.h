@@ -15,11 +15,12 @@ public:
     struct Frame {
         obstacle::Box    body;
         obstacle::Vector position;
-        double           dx, dz; // position difference, before friction
+        double           dx, dz; // movement over the last tick, before friction
         float            speed, width, stepHeight;
     };
 
     bool   doing = false, started = false, finished = false;
+    bool   yielded = false; // A grab took over. The action only runs out its time.
     int    doingTick = 0, duration = 0;
     double x = 0, y = 0, z = 0;
     float  height = 0;
@@ -29,7 +30,8 @@ public:
 
     // Call immediately after Super Sprint. Apply x/y/z as the next SELF
     // movement while doing. Leave collision and friction to the engine.
-    void local(Player&, Input const&, Motion&, SuperSprint const&, float playerSpeed, int random8, bool allowVault);
+    void local(Player&, Input const&, Motion&, SuperSprint const&, obstacle::Vector const& moved, float playerSpeed, int random8,
+               bool allowVault);
 
     // Sweep receives a narrowed, raised box and the desired displacement.
     // It returns the displacement after clipping or throws on query failure.
@@ -59,6 +61,7 @@ public:
         if (started) {
             motion.consume(input, costs::vault.start);
             start = frame.position;
+            yielded = false;
         }
         // Vault's point supplier eases only the vertical component.
         // Horizontal progress deliberately exceeds 1 while crossing.

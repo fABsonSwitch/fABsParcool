@@ -39,6 +39,25 @@ struct Test {
 };
 }
 int main(){
+    // One extra gravity step at the transition from solid floor to a gap.
+    {
+        Box wallBox{{-2.,-3.,.3},{2.,2.,1.3}};
+        auto probe=[&](double drop, int direction=1){
+            Box b=body;
+            b.min[1]-=.025+drop; b.max[1]-=.025+drop;
+            return LedgeScan::follow(b,{0,direction},contact,
+                [&](Box const&){return std::span<Box const>(&wallBox,1);},
+                [](Vec const&){return std::optional<float>{.6f};});
+        };
+        auto grip=probe(.0784);
+        CHECK(grip && std::abs(grip->yCollisionDistance-.0784)<1.e-6);
+        CHECK(std::abs(grip->handBoundingBox.min[1]+grip->yCollisionDistance-2.)<1.e-6);
+        CHECK(!probe(.10) && !probe(.0784,-1));
+        wallBox.max[1]=1.99;
+        CHECK(!probe(.0784));
+        wallBox.max[1]=1.;
+        CHECK(!probe(.0784));
+    }
     // Run the two state machines in Client.cpp order. Epic ParCool vetoes
     // Climb Up when a permitted Wall Jump can start on the same press.
     for(bool epic:{false,true})for(bool locked:{false,true})for(bool unlocked:{false,true})
@@ -159,6 +178,25 @@ int main(){
     disabled.motion.stamina=1;
     CHECK(disabled.tick().hasTarget && disabled.motion.exhausted && !disabled.motion.stamina);
     CHECK(!disabled.tick().hasTarget && !disabled.state.hanging);
+    // A jump exit paid with the last stamina still lifts the player. A full
+    // climb just ends, and neither may move a player who takes flight.
+    for(bool jumping:{false,true})for(int left:{1000,53,20})for(bool flying:{false,true}){
+        Test last;
+        last.start();
+        last.motion.stamina=left;
+        last.roof=jumping?0:20;
+        last.k.jump=true;
+        CHECK(last.tick().hasTarget && last.state.climbing());
+        CHECK((last.state.exit.type==LedgeExit::Type::Jump)==jumping);
+        CHECK(last.motion.exhausted==(left==20));
+        last.k.jump=false;
+        last.in.flying=flying;
+        bool const stopped=flying || last.motion.exhausted;
+        auto end=last.tick();
+        CHECK(last.state.climbing()==!stopped);
+        CHECK(end.launch==(stopped && jumping && !flying));
+        if(end.launch)CHECK(end.velocity[1]>.5 && end.velocity[1]<.7);
+    }
     Test cancel;
     cancel.start();
     cancel.k.jump=cancel.k.leftWall=true;

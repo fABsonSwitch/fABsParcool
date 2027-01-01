@@ -244,9 +244,9 @@ LL_STATIC_HOOK(
         if (pendingStep && pendingStep->take(pos.x,shape.mAABB->min.y,pos.z)) {
             motion.mPosDelta->x=pendingStep->dx;
             motion.mPosDelta->z=pendingStep->dz;
-            if (pendingStep->launch) {
+            if (pendingStep->launch || pendingStep->path) {
                 motion.mPosDelta->y=pendingStep->dy;
-                airborne=true;
+                airborne=pendingStep->launch;
             }
             owned=true;
         }
@@ -349,18 +349,18 @@ bool finishHostStep() noexcept {
     pendingStep.reset();
     return used;
 }
-void ownStep(Player& p, bool server, bool active, bool launch) noexcept {
+void ownStep(Player& p, bool server, bool active, bool launch, bool queue, bool path) noexcept {
     auto& step=server ? hostStep : clientStep;
     if (!server) finishHostStep();
     try {
         step.watch(p, active && p.isAlive() && !p.isFlying() && !p.isGliding() && !p.isInWater() &&
                       !p.isSpectator() && !p.getVehicle());
         step.launching=active && launch;
-        if (!server && active && step.shape.load()) {
+        if (!server && active && queue && step.shape.load()) {
             auto const pos=p.getFeetPos();
             auto const& v=p.getPosDelta();
             std::lock_guard lock(pendingLock);
-            pendingStep=TravelStep{pos.x,pos.y,pos.z,v.x,v.z,false,launch,v.y};
+            pendingStep=TravelStep{pos.x,pos.y,pos.z,v.x,v.z,false,launch,v.y,path};
             queued=true;
         }
     } catch (...) { step.clear(); }

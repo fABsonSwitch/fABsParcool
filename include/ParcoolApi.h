@@ -58,7 +58,8 @@ __declspec(dllexport)
 ParcoolApiV1 const* fABsParcool_GetApi(uint32_t version);
 
 /* Optional export of an opted-in provider DLL, resolved by PARCOOL_VETO_SYMBOL.
- * Return 1 to withhold both speed bonuses for this actor, 0 otherwise.
+ * Return 1 to hold back every ParCool action and key for this actor, 0
+ * otherwise. Actions already running end.
  * It must be a fast thread-safe read. Never throw or retain game pointers. */
 #if defined(PARCOOL_VETO_EXPORTS)
 __declspec(dllexport)

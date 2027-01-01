@@ -175,13 +175,15 @@ struct Grapple {
     template<class Geometry>
     std::optional<Point> step(Input const& in,Rules const& cfg,Geometry& world) {
         if (phase==Phase::Idle) {
-            if (in.held && in.attackPressed && !in.spectator && !in.flying) {
+            if (in.held && in.attackPressed && !in.spectator && !in.flying && !in.fallFlying) {
                 fire(in.aim,find(world,in.aim,cfg),cfg);
                 return {};
             }
             return momentum(in,cfg);
         }
-        if (!in.held || in.jumpPressed || in.attackPressed) return stop(in,cfg,in.held && in.jumpPressed);
+        // Java finishes the action when a glider opens, which still hands over
+        // the swing speed. A jump on the same tick keeps its boost.
+        if (!in.held || in.jumpPressed || in.attackPressed || in.fallFlying) return stop(in,cfg,in.held && in.jumpPressed);
         ++ticks;
         if (phase==Phase::Flying && ticks>=duration) {
             if (!target) phase=Phase::Retracting;

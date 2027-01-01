@@ -64,8 +64,13 @@ Ledge::Result update(LocalPlayer& p,Ledge& state,Input const& input,Motion& moti
         if(!dir)return {};
         auto standing=body;
         standing.max[1]=standing.min[1]+double(1.8f);
-        return LedgeScan::scan(standing,dir,[&](Box const& b){return collisions.query(b);},
-                               [&](Vector const& v){return collisions.friction(v);});
+        auto query=[&](Box const& b){return collisions.query(b);};
+        auto friction=[&](Vector const& v){return collisions.friction(v);};
+        auto grip=LedgeScan::scan(standing,dir,query,friction);
+        if (!grip && state.hanging && state.contact && !input.onGround &&
+            p.getPosDelta().y >= -.16f && p.getPosDelta().y <= 0.f)
+            grip=LedgeScan::follow(standing,dir,*state.contact,query,friction);
+        return grip;
     };
     return state.step(input,motion,k,feet,body,read(p.getPosDelta()),scan,
                       [&](Box const& b){return collisions.clear(b);});

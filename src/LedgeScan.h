@@ -86,6 +86,28 @@ struct LedgeScan {
         return HangState{d, hand, dy, occupied(lower), point};
     }
 
+    // A prediction replay can advance gravity once between grip samples.
+    // Recheck the original surface at the new horizontal position. Never
+    // extend the reach of a first grab, switch walls or accept a stale grip.
+    template<class Query, class Friction>
+    static std::optional<HangState> follow(Box body, Direction d, HangState const& previous,
+                                           Query&& query, Friction&& friction) {
+        if (!d || d.x != previous.direction.x || d.z != previous.direction.z ||
+            d.protrusion != previous.direction.protrusion) return {};
+        double const top = previous.handBoundingBox.min[1] + previous.yCollisionDistance;
+        double const gap = top - getGrabbingHandAABB(body,d).min[1];
+        if (!(gap > 0. && gap <= .079)) return {};
+        body.min[1] += gap + .001;
+        body.max[1] += gap + .001;
+        auto hit = scan(body,d,query,friction);
+        if (!hit || std::abs(hit->handBoundingBox.min[1]+hit->yCollisionDistance-top) > 1.e-6)
+            return {};
+        hit->handBoundingBox.min[1] -= gap + .001;
+        hit->handBoundingBox.max[1] -= gap + .001;
+        hit->yCollisionDistance = gap;
+        return hit;
+    }
+
     // HangOn.AnimationData.get uses position difference, not velocity.
     static AnimationData
     animation(HangState const& state, float yaw, Vector displacement, float previousLeft) noexcept {

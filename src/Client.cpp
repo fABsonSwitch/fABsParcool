@@ -5,6 +5,8 @@
 #include "FallAdapter.h"
 #include "DodgeAdapter.h"
 #include "Vault.h"
+#include "StepSample.h"
+#include "TravelStep.h"
 #include "Wall.h"
 #include "HorizontalWall.h"
 #include "Dive.h"
@@ -13,6 +15,7 @@
 #include "LedgeAdapter.h"
 #include "BarAdapter.h"
 #include "GrappleAdapter.h"
+#include "GlideGate.h"
 #include "ZiplineAdapter.h"
 #include "ZiplineRider.h"
 #include "Friction.h"
@@ -82,6 +85,7 @@ LongJump leap;
 Slide slide;
 TrickJump trick;
 Vault vault;
+StepSample travelled;
 Wall wall;
 HorizontalWall horizontal;
 Dive dive;
@@ -112,12 +116,14 @@ struct Host {
     float bonus{};
     bool ready{};
     Launch movement{};
-    bool wholeStep{};
+    TravelStep vaultTarget{};
+    bool wholeStep{}, launchStep{};
     std::optional<Slide::Step> nextSlide;
     float chargeDelta{},launchY{};
     bool clearFall{};
     bool alongWall{};
     bool hookMotion{};
+    bool rollMotion{};
     bool zipline{},powered{};
     bool damageWithoutGlove{true};
     SlideDown::Host sliding{};
@@ -125,6 +131,7 @@ struct Host {
     std::optional<obstacle::Vector> ledgePoint;
     bool control{};
     int dimension{};
+    GlideGate glide;
 } host;
 
 void resetMotion(){
@@ -137,6 +144,7 @@ void resetMotion(){
     leap.reset();
     slide.reset();
     vault.reset();
+    travelled={};
     wall.reset();
     horizontal.reset();
     dive.reset();
@@ -257,6 +265,7 @@ void local(LocalPlayer& p) {
             dodge::reset();
             fall::reset();
             host.control=false;
+            host.glide={};
             hook::reset();
             crawl::setSkydive(false);
             host.nextSlide.reset();
@@ -306,7 +315,9 @@ void local(LocalPlayer& p) {
     input.sprinting=p.isSprinting();
     input.slowed=p.isSneaking();
     input.onGround=p.isOnGround();
-    input.inFluid=p.isInWater();
+    // Java's fluid check covers lava as well as water.
+    input.inFluid=p.isInWater() ||
+        ::Actor::isInLiquid(SharedTypes::v1_26_20::MaterialType::Lava,p.getDimensionBlockSource(),p.getAABB(),{});
     input.standing=!input.slowed && !p.isCrawling() && !p.isSwimming();
     input.swimming=input.swimPose=p.isSwimming();
     input.flying=p.isFlying();
@@ -332,6 +343,11 @@ void local(LocalPlayer& p) {
             learning::reset();
         }
         if(owner)zipline::clientTick(p);
+        if(!input.enabled || !host.ready)host.glide={};
+        else if(host.glide.client(input.fallFlying)){
+            p.stopGliding();
+            input.fallFlying=false;
+        }
         auto progress=learning::progress();
         using learning::Skill;
         auto has=[&](Skill s){return !cfg.skillTree || progress.learned(s);};
@@ -384,22 +400,31 @@ void local(LocalPlayer& p) {
         host.ledgePoint.reset();
         host.alongWall=false;
         host.chargeDelta=0;
-        auto rope=hook::local(p,{cfg.grapple && input.enabled && !inCover && !input.fallFlying,
-                                 !wasOnLedge && !horizontal.doing && !descent.doing,
+        auto rope=hook::local(p,{cfg.grapple && input.enabled && !inCover,
+                                 !input.fallFlying && !wasOnLedge && !horizontal.doing && !descent.doing && !rider.endpoints,
                                  jump && !previousJump,shift,input.inFluid,forward,left,cfg.grappleTarget,cfg.actionSounds});
+        // Java writes the speed kept after a release before any other action
+        // runs. Later actions may use it, and only an active hook blocks them.
+        if(rope.velocity && !rope.active){
+            auto const& d=*rope.velocity;
+            Launch{true,true,float(d[0]),float(d[1]),float(d[2])}.apply(p);
+            v=p.getPosDelta();
+        }
         auto attr=p.getAttribute(::SharedAttributes::MOVEMENT_SPEED());
         float velocity=attr.mPtr?float(attr.mPtr->mCurrentValue):0.f;
         auto const feet=p.getFeetPos();
-        auto const& vector=*p.mBuiltInComponents->mStateVectorComponent;
+        auto const moved=travelled.update(unsigned(p.mTickCount),{feet.x,feet.y,feet.z});
         auto const& shape=p.getAABB();
         std::optional<zipline::Point> cablePoint;
         auto cables=zipline::snapshot();
         if(cfg.zipline && zipline::Rider::allowed(input,motion) && !inCover && !p.isCrawling() &&
-           !wasOnLedge && !dive.doing && !vault.doing && !crawl::doing() && !dodgeState.doing &&
-           !rope.active && !rope.velocity && cables && !cables->graph.lines.empty()) {
+           !wasOnLedge && !vault.doing && !horizontal.doing && !crawl::doing() && !dodgeState.doing &&
+           !rope.active && cables && !cables->graph.lines.empty()) {
             zipline::Rider::Frame f;
             f.feet={feet.x,feet.y,feet.z};
             f.velocity={v.x,v.y,v.z};
+            // A hook released on this tick already carries its swing speed.
+            if(rope.velocity)f.velocity=*rope.velocity;
             f.look=obstacle::horizontal(p.getRotation().y,1.);
             f.forward=forward;
             f.left=left;
@@ -422,7 +447,7 @@ void local(LocalPlayer& p) {
             canCharge=canLeap=false;
             downCrawl=downDodge=false;
         }
-        bool const onRope=rope.active || rope.velocity.has_value() || cablePoint.has_value();
+        bool const onRope=rope.active || cablePoint.has_value();
         jumps.grapple=rope.pose;
         host.hookMotion=false;
         if(takeoff && canCharge && charge.doing && !onRope){
@@ -435,7 +460,8 @@ void local(LocalPlayer& p) {
         }
         motion.stepLocomotion(input);
         wall.local(p,input,motion,sprint,jump,takeoff || leap.started,cfg.wallJump && has(Skill::WallJump),
-                   cfg.wallRun && has(Skill::WallRun),crawl::doing() || vault.doing || horizontal.doing || wasOnLedge || cablePoint.has_value());
+                   cfg.wallRun && has(Skill::WallRun),crawl::doing() || vault.doing || horizontal.doing || wasOnLedge ||
+                   rope.active || descent.doing || cablePoint.has_value());
         if(wall.jumped || wall.ran){
             impulse={true,true,float(wall.x),float(wall.y),float(wall.z)};
             host.chargeDelta=0;
@@ -445,7 +471,7 @@ void local(LocalPlayer& p) {
         sprint.step(input,motion,cfg.enableActionsWithSprint,cfg.superSprint);
         static thread_local std::minstd_rand draws{static_cast<unsigned>(GetTickCount64())};
         auto variant=[](){return std::uniform_int_distribution<int>(0,7)(draws);};
-        vault.local(p,input,motion,sprint,velocity,sprint.doing?variant():0,cfg.vault && has(Skill::Vault)
+        vault.local(p,input,motion,sprint,moved,velocity,sprint.doing?variant():0,cfg.vault && has(Skill::Vault)
                     && !wall.jumped && !wall.ran && !cablePoint);
         horizontal.step(input,motion,sprint,downDodge,wall.jumped,
                         cfg.horizontalWallRun && has(Skill::HorizontalWallRun) && !vault.doing && !wall.ran && !dive.doing && !onRope,
@@ -468,10 +494,10 @@ void local(LocalPlayer& p) {
                      float(leap.jumpY(normal)),float(leap.z+push*(direction[2]*forward-direction[0]*left))};
         }
         if(canLeap && leap.showStatus(sprint,motion))status=leap.progress(sprint);
-        if(vault.doing)impulse={true,true,float(vault.x),float(vault.y),float(vault.z)};
+        if(vault.doing && !vault.yielded)impulse={true,true,float(vault.x),float(vault.y),float(vault.z)};
         double const dy=dive.height.update(unsigned(p.mTickCount),p.getFeetPos().y);
         dive.step(input,motion,{dy,forward,left,jump,downCrawl,
-                  takeoff,leap.started,!inCover && !wasOnLedge && !cablePoint && cfg.dive && has(Skill::Dive) && !impulse.active &&
+                  takeoff,leap.started,!inCover && !wasOnLedge && !cablePoint && !rope.active && cfg.dive && has(Skill::Dive) && !impulse.active &&
                   (input.onGround || !p.isUnderLiquid(SharedTypes::v1_26_20::MaterialType::Lava)),
                   cfg.skydive && has(Skill::Skydive)},[&](bool air){return obstacle::diveClear(p,air);});
         jumps.diving=dive.doing;
@@ -495,8 +521,11 @@ void local(LocalPlayer& p) {
                                clearAhead?variant():0,canTrick,false,combat.movementLocked);
         jumps.strideMirror=trick.strideMirror;
         bool const canCrawl=cfg.crawl && has(Skill::Crawl);
-        bool const grabAllowed=input.enabled && !inCover && !dive.doing && !impulse.active && !onRope &&
-            !p.isCrawling() && !crawl::doing() && !vault.doing && !horizontal.doing &&
+        // A grab may start during Vault or Horizontal Wall Run and replaces
+        // their movement. Every other queued impulse still prevents it.
+        bool const wallStep=horizontal.doing || (vault.doing && !vault.yielded);
+        bool const grabAllowed=input.enabled && !inCover && !dive.doing && (!impulse.active || wallStep) && !onRope &&
+            !p.isCrawling() && !crawl::doing() &&
             (!(downGrab || wasOnLedge) || !p.isUnderLiquid(SharedTypes::v1_26_20::MaterialType::Lava));
         Ledge::Keys grab{downGrab,jump,backwardDown,wall.jumped,
             cfg.hangOn && has(Skill::HangOn) && grabAllowed && !barState.doing && !barState.moving && !poleState.doing,
@@ -507,8 +536,7 @@ void local(LocalPlayer& p) {
         catch(...){ledgeState.reset();}
         HangDown::Frame barFrame;
         barFrame.feet={feet.x,feet.y,feet.z};
-        barFrame.delta={vector.mPos->x-vector.mPosPrev->x,vector.mPos->y-vector.mPosPrev->y,
-                        vector.mPos->z-vector.mPosPrev->z};
+        barFrame.delta=moved;
         barFrame.vy=v.y;
         barFrame.yaw=p.getRotation().y;
         barFrame.speed=velocity;
@@ -548,6 +576,7 @@ void local(LocalPlayer& p) {
         }
         bool onLedge=ledgeState.controlling() || barState.doing || barState.moving || poleState.doing || cablePoint.has_value();
         bool const canDescend=grabAllowed && cfg.slideDown && has(Skill::SlideDown) &&
+            !vault.doing && !horizontal.doing &&
             !onLedge && !grip.launch && ledgeState.exit.type!=LedgeExit::Type::Castaway;
         bool handProtection=worn || ((descent.doing || downGrab) &&
             (isGlove(p.getSelectedItem()) || isGlove(p.getOffhandSlot())));
@@ -567,16 +596,25 @@ void local(LocalPlayer& p) {
                 host.ledgePoint=cablePoint;
                 host.zipline=true;
                 host.powered=rider.powered;
-                cableDust=rider.dust({feet.x,feet.y,feet.z},
-                    {vector.mPos->x-vector.mPosPrev->x,vector.mPos->y-vector.mPosPrev->y,
-                     vector.mPos->z-vector.mPosPrev->z},1.8);
+                cableDust=rider.dust({feet.x,feet.y,feet.z},moved,1.8);
                 jumps.riding=true;
                 jumps.cableAxis=rider.axis;
                 jumps.rideAngle=rider.angle;
                 host.clearFall=true;
             }
         }else if(grip.hasTarget){
-            if(ledge::move(p,grip.target))host.ledgePoint=grip.target;
+            if(ledge::move(p,grip.target)){
+                host.ledgePoint=grip.target;
+                if(wallStep){
+                    // The grip owns this step on both sides. Vault loses its
+                    // path for good. The next tick ends both with Super Sprint.
+                    impulse={};
+                    host.movement={};
+                    host.alongWall=false;
+                    host.chargeDelta=0;
+                    vault.yielded=vault.doing;
+                }
+            }
             else{ledgeState.reset();barState.reset();poleState.reset();holdingLedge=onLedge=false;}
         }
         hook::ziplineAudio(host.zipline && cfg.actionSounds?&p:nullptr,zipline::Rider::volume(barFrame.delta));
@@ -608,7 +646,7 @@ void local(LocalPlayer& p) {
         dodge::local(p,dodgeState);
         auto landing=fall::local(id,input,motion,downDodge,cfg.breakfall && has(Skill::Breakfall),
                                 p.getRotation().y,velocity);
-        if(landing.active || slide.doing){
+        if(!host.ledgePoint && (landing.active || slide.doing)){
             auto& delta=*p.mBuiltInComponents->mStateVectorComponent->mPosDelta;
             delta.x=landing.active?landing.x:float(slide.x);
             delta.z=landing.active?landing.z:float(slide.z);
@@ -619,14 +657,14 @@ void local(LocalPlayer& p) {
         jumps.wallJump=wall.jumped;
         jumps.wallMirror=wall.mirrored;
         jumps.wallRun=wall.ran;
-        jumps.horizontalWall=horizontal.doing;
+        jumps.horizontalWall=horizontal.doing && !host.ledgePoint;
         jumps.horizontalMirror=horizontal.mirrored;
         jumps.horizontalYaw=horizontal.yaw;
         jumps.breakfall=landing.started;
         jumps.roll=landing.roll;
         jumps.slide=slide.doing;
         jumps.slideYaw=p.getRotation().y;
-        if(vault.started)jumps.vault=vault.type;
+        if(vault.started && !vault.yielded)jumps.vault=vault.type;
         if(dodgeState.started){
             jumps.dodge=dodgeState.animation;
             jumps.dodgeYaw=dodgeState.startedYaw;
@@ -635,7 +673,7 @@ void local(LocalPlayer& p) {
         jumps.chargeJump=charge.finished && charge.jumpTriggered;
         jumps.oldCharge=charge.progress(0);
         jumps.charge=charge.progress(1);
-        if(rope.velocity && (rope.attached || (!impulse.active && !landing.active && !slide.doing && !dodgeState.doing))){
+        if(rope.velocity && !cablePoint && !host.ledgePoint && (rope.attached || (!impulse.active && !landing.active && !slide.doing && !dodgeState.doing))){
             auto const& d=*rope.velocity;
             impulse={true,true,float(d[0]),float(d[1]),float(d[2])};
             host.hookMotion=true;
@@ -644,20 +682,38 @@ void local(LocalPlayer& p) {
         }
         // Java replaces the complete movement step for these actions, so walking
         // acceleration from a held direction must not be added on top.
-        bool const wholeStep=!host.hookMotion && !impulse.active && !landing.active &&
-                             (slide.doing || (dodgeState.doing && p.isOnGround()));
+        bool const gripOwns=host.ledgePoint.has_value();
+        bool const pathOwns=impulse.active && !grip.launch && ((vault.doing && !vault.yielded) || descent.doing);
+        bool const groundStep=!impulse.active && !gripOwns &&
+                              (landing.active || slide.doing || (dodgeState.doing && p.isOnGround()));
+        // Grips place both actors directly. A vault or descent also has a
+        // vertical component. Never queue a second horizontal-only copy.
+        bool const wholeStep=!host.hookMotion && (gripOwns || pathOwns || groundStep);
         // Queue the takeoff at the position where the client chose it. An
         // integrated host may already be about to travel from this point.
-        bool const launch=leap.started && impulse.active && !host.hookMotion && !host.ledgePoint;
+        // A backward ledge release also applies its launch just once.
+        bool const castLaunch=grip.launch && ledgeState.exit.type==LedgeExit::Type::Castaway;
+        bool const launch=(leap.started || castLaunch) && impulse.active && !host.hookMotion && !gripOwns;
         if(impulse.active)impulse.apply(p);
-        crawl::ownStep(p,false,wholeStep || launch,launch);
+        bool const vaultStep=pathOwns && vault.doing && !vault.yielded && !gripOwns && !host.hookMotion;
+        crawl::ownStep(p,false,wholeStep || launch,launch,groundStep || launch || vaultStep,vaultStep);
+        host.vaultTarget={};
+        if(vaultStep){
+            host.vaultTarget.path=true;
+            host.vaultTarget.y=feet.y;
+            host.vaultTarget.dy=impulse.y;
+        }
+        host.launchStep=launch;
         host.wholeStep=wholeStep || launch;
-        host.nextSlide=wholeStep ? slide.nextStep() : std::nullopt;
+        host.nextSlide=groundStep && slide.doing && !landing.active ? slide.nextStep() : std::nullopt;
         grounded=input.enabled && input.onGround && !takeoff && !impulse.active;
-        if(impulse.active || landing.active || slide.doing || dodgeState.doing){
+        if(!gripOwns && (impulse.active || landing.active || slide.doing || dodgeState.doing)){
             auto const& d=p.getPosDelta();
             host.movement={impulse.active,impulse.horizontal || landing.active || slide.doing || dodgeState.doing,d.x,d.y,d.z};
         }
+        // A landing roll keeps its speed when it runs into water.
+        host.rollMotion=groundStep && landing.active;
+        host.glide.blocked=input.enabled && (holdingLedge || rope.active || horizontal.doing);
         host.bonus=motion.speedBonus();
         state=motion;
     }
@@ -696,6 +752,7 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         }
         bool control=host.control && host.ready && !isSpectator() && !getVehicle();
         if(control)desired=host.bonus;
+        if(control && host.glide.host(isGliding()))stopGliding();
         if(active)zipline::hostTick(*this,control);
         crawl::host(*this,control);
         fall::host(*this,control);
@@ -729,6 +786,7 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         // Local prediction carries position but not the velocity the host
         // will use on its next tick. Match only axes owned by the action.
         auto step=host.movement;
+        auto const vaultTarget=std::exchange(host.vaultTarget,TravelStep{});
         host.movement={};
         bool wholeStep=std::exchange(host.wholeStep,false);
         // A host already at the start of the requested step can apply it
@@ -751,14 +809,16 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
                 wholeStep=true;
             }
         }
-        crawl::ownStep(*this,true,control && wholeStep,wholeStep && step.active);
+        bool const jumping=std::exchange(host.launchStep,false);
+        crawl::ownStep(*this,true,control && wholeStep,wholeStep && jumping && step.active);
         bool const wallStep=host.alongWall;
         host.alongWall=false;
         if(control && host.clearFall)setFallDistance(0.f);
         host.clearFall=false;
         bool const hookStep=host.hookMotion;
         host.hookMotion=false;
-        if(control && (step.horizontal || step.active) && !isFlying() && !isGliding() && (hookStep || !isInWater())){
+        bool const rollStep=std::exchange(host.rollMotion,false);
+        if(control && (step.horizontal || step.active) && !isFlying() && (hookStep || !isGliding()) && (hookStep || rollStep || !isInWater())){
             auto& delta=*mBuiltInComponents->mStateVectorComponent->mPosDelta;
             if(wallStep){
                 // Integrated simulation may already be one tick ahead.
@@ -774,7 +834,7 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
                 if(host.chargeDelta>0 && getFeetPos().y>host.launchY+.01f){
                     float expected=(step.y-host.chargeDelta-.08f)*.98f;
                     if(std::abs(delta.y-expected)<.002f)delta.y+=host.chargeDelta*.98f;
-                }else delta.y=step.y;
+                }else delta.y=vaultTarget.path ? vaultTarget.pathRise(getFeetPos().y) : step.y;
             }
         }
         host.chargeDelta=0;

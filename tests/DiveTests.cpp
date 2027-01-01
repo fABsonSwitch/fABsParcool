@@ -80,9 +80,11 @@ int main(int argc,char** argv) {
     tick();
     frame.jump=true;
     frame.dy=-.18;
-    tick();
-    CHECK(d.sky);
     frame.forward=1;
+    frame.left=-1;
+    tick();
+    CHECK(d.sky && d.leanForward==1 && d.leanLeft==-1);
+    frame.left=0;
     for(int i=0;i<12;++i){frame.dy-=.06;tick();}
     CHECK(d.sky && d.leanForward==10);
     frame.jump=false;
@@ -112,6 +114,67 @@ int main(int argc,char** argv) {
         CHECK(!d.doing && !d.sky);
         input.enabled=true;
     }
+    // Jump again on the first tick after a dive lands.
+    d.reset();
+    input={};
+    input.sprinting=true;
+    frame={.allowDive=true};
+    auto jump=[&](bool early) {
+        input.onGround=early;
+        frame.takeoff=true;
+        frame.dy=early ? 0. : .42;
+        tick();
+        input.onGround=frame.takeoff=false;
+        frame.dy=.33;
+    };
+    input.onGround=true;
+    for(int i=0;i<4;++i) tick();
+    for(bool early : {false,true}) {
+        jump(false);
+        CHECK(d.doing);
+        input.onGround=true;
+        frame.dy=-.5;
+        tick();
+        CHECK(!d.doing);
+        jump(early);
+        CHECK(!d.doing);
+        tick();
+        CHECK(!d.doing);
+        frame.dy=.25;
+        tick();
+        CHECK(d.doing && !d.inAir && near(d.initial,.25f));
+        input.onGround=true;
+        for(int i=0;i<4;++i) tick();
+    }
+    // A jump without sprint is used up, and one that lands is forgotten.
+    input.sprinting=false;
+    jump(false);
+    input.sprinting=true;
+    tick();
+    CHECK(!d.doing);
+    input.onGround=true;
+    tick();
+    input.standing=false;
+    jump(false);
+    input.onGround=true;
+    tick();
+    input.onGround=false;
+    input.standing=true;
+    tick();
+    CHECK(!d.doing);
+    // Seven airborne ticks, counting the first as zero.
+    d.reset();
+    frame={.dy=-.7,.allowDive=true};
+    for(int i=0;i<5;++i) tick();
+    frame.crawl=true;
+    tick();
+    CHECK(!d.doing);
+    d.reset();
+    frame.crawl=false;
+    for(int i=0;i<6;++i) tick();
+    frame.crawl=true;
+    tick();
+    CHECK(d.doing && d.inAir);
     JumpStack stack{};
     render::Jumps event{.diving=true,.airDive=true,.sky=true,.diveInitial=.42f,
                         .divePrevious=-.7f,.diveCurrent=-.8f,.leanLeft=-1.f};

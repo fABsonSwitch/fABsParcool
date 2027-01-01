@@ -8,6 +8,14 @@ struct TravelStep {
     bool consumed{};
     bool launch{};
     float dy{};
+    bool path{};
+
+    // A vault is defined by absolute move points. Subtract only a small
+    // prediction error. A teleport or a knockback cancels the correction.
+    constexpr float pathRise(float here) const noexcept {
+        float const error=y-here;
+        return path && error>=-.75f && error<=.75f ? dy+error : dy;
+    }
 
     // Keep blocked axes, direction changes and external forces intact.
     // Java takes its first drag sample in air, including on slippery blocks.

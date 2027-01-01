@@ -404,7 +404,12 @@ void local(LocalPlayer& p,bool allowed,bool land,bool sneak,bool held,render::Ju
             previousView=options.getPlayerViewPerspective();
             effects(p);
         }
-        if(options.getPlayerViewPerspective()!=1)options.setPlayerViewPerspective(1);
+        // A change made by the player or another mod while hidden is the view
+        // to return to, such as Epic Fight leaving combat or Moves turning off.
+        if(int const view=options.getPlayerViewPerspective();view!=1){
+            previousView=view;
+            options.setPlayerViewPerspective(1);
+        }
         auto& region=p.getDimensionBlockSource();
         auto const mask=coverNeighbors(area.low,area.high,[&](Cell c){
             auto tile=block(region,c);

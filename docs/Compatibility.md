@@ -1,6 +1,6 @@
 # Optional integration for Windows x64
 
-Fast Run and Fast Swim can operate without companion mods. The public C contract is in [ParcoolApi.h](../include/ParcoolApi.h). It provides a snapshot of the local player and allows cooperating DLLs to veto the two speed bonuses. It grants no access to actor pointers or stamina mutations.
+Fast Run and Fast Swim can operate without companion mods. The public C contract is in [ParcoolApi.h](../include/ParcoolApi.h). It provides a snapshot of the local player and allows cooperating DLLs to hold back ParCool's actions. It grants no access to actor pointers or stamina mutations.
 
 ## Reading the local player
 
@@ -10,7 +10,7 @@ Initialize `ParcoolStateV1 state{}` and set `state.structSize = sizeof(state)` b
 
 ## Providing a veto
 
-Define `PARCOOL_VETO_EXPORTS` before including the header in one translation unit in the provider DLL. Implement the C export `uint32_t fABsParcool_VetoV1(uint64_t actor)`. Return 1 to suppress both speed bonuses for the given runtime ID and 0 to pass. Query only a thread-safe local snapshot. Return zero when inactive. Do not throw, access borrowed actors, perform file I/O, wait for the game thread or trigger another movement update.
+Define `PARCOOL_VETO_EXPORTS` before including the header in one translation unit in the provider DLL. Implement the C export `uint32_t fABsParcool_VetoV1(uint64_t actor)`. Return 1 to hold back every ParCool action and key for the given runtime ID and 0 to pass. Actions already running end, including a hang or a zipline ride. Query only a thread-safe local snapshot. Return zero when inactive. Do not throw, access borrowed actors, perform file I/O, wait for the game thread or trigger another movement update.
 
 When both mods are available, call `api->setProvider(ownModule, 1)` with your own HMODULE. Before disabling or unloading, first clear the provider's active flag and then call `api->setProvider(ownModule, 0)`. Re-register after a ParCool reload. Keep these calls outside DllMain. Registration and withdrawal are idempotent. Zero indicates failure, including invalid handles, missing exports and a full 16-entry registry.
 
@@ -20,7 +20,7 @@ ParCool stores full paths and acquires a fresh loader reference for each probe. 
 
 The standalone renderer requires a local animation cache. Run `python -B tools/convert_pose.py <jar>` with the supplied ParCool 4.0.2.0 JAR before building. The converter verifies the archive hash and writes `build/pose/PoseData.h`. Keep this generated file private. The standalone adapter draws the primary local player on recognized 17-, 22- and 26-bone player models. It skips first-person and UI draws, remote players and replay.
 
-ParCool leaves the body to Punchy! Moves whenever its DLL is present. Moves 0.2.0-beta.3 requests a ParCool pose for eligible local third-person draws through `fABsParcool_SampleBodyV1`. Moves 0.2.0-beta.1 lacks this integration. Attacking, mining, using an item, raising a shield or taking a hit takes priority over a parkour pose.
+ParCool leaves the body to Punchy! Moves unless Moves explicitly releases it through `PunchyMoves_ReleaseBodyV1` for the same actor and tick. Older Moves versions without that export always keep it. Moves 0.2.0-beta.3 requests a ParCool pose for eligible local third-person draws through `fABsParcool_SampleBodyV1`. Moves 0.2.0-beta.1 lacks this integration. Attacking, mining, using an item, raising a shield or taking a hit takes priority over a parkour pose.
 
 Both renderers yield to Epic Fight combat and accepted gestures when the relevant interfaces are available. ParCool also withholds poses when an installed Epic Fight build lacks either `EpicFight_InCombatV1` or `EpicFight_EmoteV1`. Epic Fight 1.0.2 lacks the latter. A first-person hand query or a previous body draw cannot grant third-person ownership.
 

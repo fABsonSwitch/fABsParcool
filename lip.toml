@@ -1,6 +1,6 @@
 format = 4
 id = "github.com/fABsonSwitch/fABsParcool"
-version = "0.1.0-dev.53"
+version = "0.9.0"
 
 [info]
 name = "fABs’ ParCool"

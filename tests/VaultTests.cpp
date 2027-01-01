@@ -1,3 +1,4 @@
+#include "../src/StepSample.h"
 #include "../src/Vault.h"
 
 #include <cmath>
@@ -215,6 +216,42 @@ void testFastDurations() {
         CHECK(f.vault.finished);
     }
 }
+
+void testYield() {
+    Fixture f;
+    f.tick();
+    CHECK(f.vault.started && !f.vault.yielded);
+    int const length = f.vault.duration;
+    f.vault.yielded  = true; // The client sets this when a grab moves the player.
+    for (int tick = 1; tick < length; ++tick) {
+        f.tick();
+        CHECK(f.vault.doing && f.vault.yielded && !f.vault.started);
+    }
+    f.tick();
+    CHECK(f.vault.finished && !f.vault.doing);
+    for (int tick = 0; tick < 8 && !f.vault.started; ++tick) f.tick();
+    CHECK(f.vault.started && !f.vault.yielded);
+}
+
+void testStepSample() {
+    StepSample sample;
+    unsigned   tick = 0xfffffffeu; // the counter may wrap
+    CHECK(sample.update(tick, {5, 64, 5}) == Vector{});
+    for (int i = 1; i < 5; ++i) CHECK((sample.update(++tick, {5, 64, 5 + i * .25}) == Vector{0, 0, .25}));
+    Fixture running;
+    auto const& moved = sample.update(++tick, {5, 64, 6.25});
+    running.frame.dx  = moved[0];
+    running.frame.dz  = moved[2];
+    running.tick();
+    CHECK(running.vault.started);
+    // A repeat, a missed tick, a teleport and bad input are not movement.
+    CHECK(sample.update(tick, {5, 64, 6.5}) == Vector{});
+    CHECK(sample.update(tick += 2, {5, 64, 6.75}) == Vector{});
+    CHECK(sample.update(++tick, {5, 64, 99}) == Vector{});
+    CHECK(sample.update(++tick, {5, std::numeric_limits<double>::quiet_NaN(), 99}) == Vector{});
+    CHECK(sample.update(++tick, {5, 64, 99}) == Vector{});
+    CHECK((sample.update(++tick, {5, 64, 98.5}) == Vector{0, 0, -.5}));
+}
 } // namespace
 
 int main() {
@@ -222,5 +259,7 @@ int main() {
     testTrajectory();
     testGates();
     testFastDurations();
+    testYield();
+    testStepSample();
     std::puts("PASS Vault terrain, duration, Java move points, cancellation and stamina gates");
 }

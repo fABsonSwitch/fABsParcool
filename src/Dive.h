@@ -78,15 +78,18 @@ struct Dive {
         bool const crawlEdge=frame.crawl && !wasCrawling;
         wasCrawling=frame.crawl;
         held=frame.jump ? (std::min)(6,held+1) : -1;
-        airborne=input.onGround ? 0 : (std::min)(6,airborne+1);
+        airborne=input.onGround ? -1 : (std::min)(6,airborne+1);
         sinceLong=frame.longJump ? 0 : (std::min)(2,sinceLong+1);
         // Bedrock can report takeoff while still grounded. Defer the event
         // until position actually changes, without treating a held key as another jump.
-        bool const jumpEvent=frame.takeoff || pending;
-        pending=frame.takeoff && (input.onGround || frame.dy<=0);
+        // Java also keeps it until the action can start, so a jump straight after
+        // a dive still counts. Forget it on landing.
+        if (frame.takeoff) jumpEvent=true;
+        else if (input.onGround) jumpEvent=false;
+        bool const pending=frame.takeoff && (input.onGround || frame.dy<=0);
         bool const valid=input.enabled && !input.flying && !input.fallFlying && !input.spectator &&
                          !input.inFluid && input.standing && !motion.exhausted && frame.allowDive;
-        if (!valid) pending=false;
+        if (!input.enabled) jumpEvent=false;
         bool const wasDiving=doing;
         bool requestSky=false;
         if (doing) {
@@ -99,6 +102,7 @@ struct Dive {
             bool const launch=jumpEvent && !pending;
             bool const falling=!jumpEvent && airborne>5 && double(frame.dy)<=-.7 &&
                                (held>5 || crawlEdge);
+            if (launch) jumpEvent=false;
             if (((launch && input.sprinting && sinceLong>=2) || falling) && clear(falling)) {
                 doing=true;
                 inAir=falling;
@@ -111,19 +115,20 @@ struct Dive {
         if (!doing || !frame.allowSky) sky=false;
         else if (sky) {
             if (jumpEdge) sky=false;
-            else {
-                lean(leanForward,frame.forward);
-                lean(leanLeft,frame.left);
-            }
         } else if (skyReady && (requestSky || (frame.dy<0 && jumpEdge))) {
             sky=true;
             leanForward=leanLeft=0;
         }
+        // The working tick already runs on the tick that starts the action.
+        if (sky) {
+            lean(leanForward,frame.forward);
+            lean(leanLeft,frame.left);
+        }
     }
 private:
     StartDelay delay{},skyDelay{};
-    bool wasCrawling{},pending{};
-    int airborne{},held{-1},sinceLong{2};
+    bool wasCrawling{},jumpEvent{};
+    int airborne{-1},held{-1},sinceLong{2};
     static void lean(int& axis,float impulse) noexcept {
         if (double(impulse)>.0001) axis=(std::min)(10,axis+1);
         else if (double(impulse)<-.0001) axis=(std::max)(-10,axis-1);

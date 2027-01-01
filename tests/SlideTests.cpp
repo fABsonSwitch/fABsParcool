@@ -147,6 +147,16 @@ int main() {
     CHECK(TravelStep::airDrag(.7f,0.f)==0.f);
     CHECK(TravelStep::airDrag(.7f,-.2f)==-.2f);
     CHECK(TravelStep::airDrag(.7f,.9f)==.9f);
+    TravelStep path{0,146.615f,0,0,.376f,false,false,.331f,true};
+    CHECK(std::abs(path.pathRise(146.947f)+.001f)<.0001f);
+    CHECK(path.pathRise(146.615f)==path.dy);
+    CHECK(path.pathRise(149.f)==path.dy);
+    path.path=false;
+    CHECK(path.pathRise(146.947f)==path.dy);
+    TravelStep cast{613.7f,145.975f,-3521.9805f,-.15f,0.f,false,true,.3f};
+    CHECK(!cast.take(613.7f,146.275f,-3521.9805f));
+    CHECK(cast.take(613.7f,145.975f,-3521.9805f) && cast.launch && cast.dy==.3f);
+    CHECK(!cast.take(613.7f,145.975f,-3521.9805f));
     TravelStep launch{614.5f,146.f,-3516.829f,0.f,.7f,false,true,.49f};
     CHECK(!launch.take(614.5f,146.f,-3516.493f));
     CHECK(launch.take(614.5f,146.f,-3516.829f) && launch.launch && launch.dy==.49f);
