@@ -16,9 +16,14 @@ Run `python -B tests/grapple/zipline.py "$env:PARCOOL_JAR"` with JDK 21 or later
 cl /nologo /std:c++20 /W4 /WX /O2 /EHsc tests/ZiplineShapeTests.cpp /Fobuild/motion/ZiplineShapeTests.obj /Febuild/motion/ZiplineShapeTests.exe
 if ($LASTEXITCODE) { throw "Zipline comparison failed to compile" }
 & ./build/motion/ZiplineShapeTests.exe
+if ($LASTEXITCODE) { throw "Zipline shape comparison failed" }
+cl /nologo /std:c++20 /W4 /WX /O2 /EHsc tests/ZiplineConnectionsTests.cpp /Fobuild/motion/ZiplineConnectionsTests.obj /Febuild/motion/ZiplineConnectionsTests.exe
+if ($LASTEXITCODE) { throw "Zipline connection tests failed to compile" }
+& ./build/motion/ZiplineConnectionsTests.exe
+if ($LASTEXITCODE) { throw "Zipline connection tests failed" }
 ```
 
-The 4,096 samples exercise the four shape factories in ParCool 4.0.2.0 against simulated Minecraft vectors, maths and full blocks. Powered acceleration, fluid drag and slope reversal have separate native tests. These checks do not cover placement or riding in a live world.
+The 4,096 samples exercise the four shape factories in ParCool 4.0.2.0 against simulated Minecraft vectors, maths and full blocks. Native tests check powered acceleration, fluid drag, slope reversal, selecting hooks, line limits, obstructions, duplicate connections and cutting several lines. These checks do not cover placement or riding in a live world.
 
 ## Grappling hook checks
 

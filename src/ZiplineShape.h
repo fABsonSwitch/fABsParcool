@@ -51,7 +51,9 @@ public:
         s.delta=sub(b,a);
         auto [x,y,z]=s.delta;
         double h=s.horizontal=std::hypot(x,z);
-        if(!(h>=1.e-6 && h<=192. && y>=0. && y<=97.92))return {};
+        // The item checks block positions. Iron hooks can move each endpoint
+        // another 0.2 blocks from the centre before curve construction.
+        if(!(h>=1.e-6 && h<=192.400001 && y>=0. && y<=97.400001))return {};
         double length=grapple::length(s.delta);
         s.curved=type!=Tension::Straight && (type!=Tension::Standard || y>=1.e-4);
         double bottom=a[1];
