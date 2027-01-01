@@ -704,6 +704,7 @@ public:
         if(tick && PlayerTick::unhook())tick=false;
         if(server && HostTick::unhook())server=false;
         clear();
+        if(!hook::stopAudio())return false;
         if(ropeRenderer && hook::stopRenderer())ropeRenderer=false;
         if(falls && fall::stop())falls=false;
         if(dodges && dodge::stop())dodges=false;

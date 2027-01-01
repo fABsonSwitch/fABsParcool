@@ -27,6 +27,7 @@ struct Result {
 bool key(int code,bool pressed) noexcept;
 bool startRenderer() noexcept;
 bool stopRenderer() noexcept;
+bool stopAudio() noexcept;
 void drawTarget(MinecraftUIRenderContext&,float width,float height) noexcept;
 void reset() noexcept;
 Result local(LocalPlayer&, Frame const&) noexcept;

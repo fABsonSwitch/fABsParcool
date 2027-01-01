@@ -2,6 +2,12 @@
 #include "Grapple.h"
 #include "GrappleInput.h"
 #include "GrappleCamera.h"
+#include "GrappleAudio.h"
+#include <atomic>
+#include <cstring>
+#include "ll/api/mod/NativeMod.h"
+#include "mc/deps/core/sound/LoopingSoundState.h"
+#include "mc/deps/audio/PlayingSoundAttributes.h"
 
 #include "mc/client/game/IClientInstance.h"
 #include "mc/client/input/KeyboardRemappingLayout.h"
@@ -94,15 +100,61 @@ Preview preview;
 constexpr Rules cfg{};
 Controls controls;
 
-void cue(LocalPlayer& p, Phase before, Phase after) noexcept {
-    if(before==after)return;
-    try {
-        auto audio=p.getLevel().getSoundPlayer();
-        if(after==Phase::Flying)audio->play("parcool.grapple.shot",p.getPosition(),.7f,1.5f,std::nullopt);
-        else if(after==Phase::Attached)audio->play("parcool.grapple.attach",p.getPosition(),.9f,1.4f,std::nullopt);
-        else if(before==Phase::Attached)audio->play("parcool.grapple.detach",p.getPosition(),.4f,1.6f,std::nullopt);
-    }catch(...) {}
-}
+// Bedrock 26.60 exposes these loop fields as opaque storage. Keep the
+// client ABI here and keep all player access off the audio callback.
+struct LoopFrame { float x,y,z; Wind sound; };
+static_assert(sizeof(LoopFrame)==sizeof(LoopingSoundState));
+static_assert(offsetof(LoopingSoundState,mUnk28d4e8)==offsetof(LoopFrame,sound));
+static_assert(offsetof(LoopingSoundState,mUnk1a6f03)==offsetof(LoopFrame,sound)+sizeof(float));
+struct SwingLoop {
+    Bedrock::NonOwnerPointer<SoundPlayerInterface> owner;
+    std::optional<uint64> handle;
+    std::atomic<LoopFrame> frame{};
+    std::atomic_uint64_t updates{};
+    unsigned starts{},stops{},cues{},misses{},errors{};
+    void stop() noexcept {
+        if(!handle)return;
+        frame.store({});
+        try {
+            if(owner)owner->unregisterLoop(*handle,true);
+            ++stops;
+            owner=nullptr;
+            handle.reset();
+        } catch(...) {++errors;}
+    }
+    void update(LocalPlayer& p,Phase before,bool enabled) noexcept {
+        auto cue=transition(before,action.phase,enabled);
+        bool attached=enabled && action.phase==Phase::Attached;
+        if(!attached)stop();
+        if(!cue.event && !attached)return;
+        try {
+            auto audio=p.getLevel().getSoundPlayer();
+            auto const& pos=p.getPosition();
+            if(cue.event){
+                audio->play(cue.event,pos,cue.volume,cue.pitch,std::nullopt);
+                ++cues;
+                if(action.phase==Phase::Idle && before!=Phase::Attached)++misses;
+            }
+            if(!attached)return;
+            if(handle && owner.get()!=audio.get().get()){
+                stop();
+                if(handle)return;
+            }
+            auto mix=wind(action.phase,action.velocity,enabled);
+            frame.store({pos.x,pos.y,pos.z,mix});
+            if(handle || mix.volume<=0.f)return;
+            owner=audio.get();
+            handle=audio->registerLoop("parcool.grapple.swing",[this](LoopingSoundState& state){
+                auto sample=frame.load();
+                std::memcpy(&state.mUnkfa5aff,&sample.x,3*sizeof(float));
+                std::memcpy(&state.mUnk28d4e8,&sample.sound.volume,sizeof(float));
+                std::memcpy(&state.mUnk1a6f03,&sample.sound.pitch,sizeof(float));
+                ++updates;
+            },0.f,0.f);
+            ++starts;
+        } catch(...) {++errors;stop();}
+    }
+} sound;
 
 Bindings bindings(LocalPlayer& p) {
     auto layout=p.mClient.getOptions().getCurrentKeyboardRemapping();
@@ -122,6 +174,7 @@ bool key(int code,bool down) noexcept {
 }
 
 void reset() noexcept {
+    sound.stop();
     if(cameraMotion.visible())clearCamera();
     cameraMotion={};
     clearCable();
@@ -178,7 +231,7 @@ static Result simulate(LocalPlayer& p,Frame const& f) noexcept {
             reset();
             return {};
         }
-        if(f.actionSounds)cue(p,before,action.phase);
+        sound.update(p,before,f.actionSounds);
         if(action.phase==Phase::Idle) {if(!show)clearCable();}
         else publishCable(p,action);
         bool active=action.phase!=Phase::Idle,attached=action.phase==Phase::Attached;
@@ -208,5 +261,14 @@ Result local(LocalPlayer& p,Frame const& f) noexcept {
         } catch(...) {cameraMotion={};clearCamera();}
     }
     return result;
+}
+bool stopAudio() noexcept {
+    sound.stop();
+    try {
+        ll::mod::NativeMod::current()->getLogger().info(
+            "Grapple audio cues {}, cancels {}, wind starts {}, stops {}, samples {}, errors {}",
+            sound.cues,sound.misses,sound.starts,sound.stops,sound.updates.load(),sound.errors);
+    }catch(...){}
+    return !sound.handle.has_value();
 }
 } // namespace parcool::hook

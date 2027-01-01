@@ -109,10 +109,13 @@ def held_hook(z):
 
 def hook_audio(z):
     source = json.loads(z.read("assets/parcool/sounds.json"))
+    # Bedrock 26.60 has no fishing bobber retrieval samples. Map both
+    # variants to the vanilla leash knot release and retain the JAR pitches.
     paths = {"item/crossbow/shoot": "crossbow/shoot", "block/chain/break": "dig/chain",
+             "entity/bobber/retrieve": "leashknot/break",
              "entity/itemframe/rotate_item": "block/itemframe/rotate_item"}
     events = {}
-    for event in ("grapple.shot", "grapple.attach", "grapple.detach"):
+    for event in ("grapple.shot", "grapple.attach", "grapple.detach", "grapple.cancel"):
         sounds = []
         for entry in source[event]["sounds"]:
             sound = {"name": entry} if isinstance(entry, str) else dict(entry)
@@ -120,6 +123,7 @@ def hook_audio(z):
             sound["name"] = "sounds/"+paths[path[:-1]]+path[-1]
             sounds.append(sound)
         events["parcool."+event] = {"category": "player", "sounds": sounds}
+    events["parcool.grapple.swing"] = {"category": "player", "sounds": ["sounds/elytra/elytra_loop"]}
     return encode({"format_version": "1.14.0", "sound_definitions": events})
 
 
@@ -190,4 +194,4 @@ def validate(files, version):
         raise ValueError("Equipment files differ from the verified conversion")
 
 
-EQUIPMENT_SHA = "c8f967606e995e76ebfb89016a6082a98b4f9d4757ee9360c9bfe61078286901"
+EQUIPMENT_SHA = "2a7141984eda85e10391ca2270da78288533cbc96142e52b10828c354cc1a6fb"
