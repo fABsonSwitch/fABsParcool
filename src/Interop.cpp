@@ -209,8 +209,8 @@ bool epicMenuOpen() noexcept {
     return hasMenu(Module(L"fABsEpicFight.dll"));
 }
 
-bool blocked(uint64_t actor) noexcept {
-    if (!actor || replaying()) return true;
+bool blocked(uint64_t actor, bool playbackActive) noexcept {
+    if (!actor || playbackActive) return true;
     {
         Module epic(L"fABsEpicFight.dll");
         auto emote = epic.find<int (*)(uint64_t)>("EpicFight_EmoteV1");

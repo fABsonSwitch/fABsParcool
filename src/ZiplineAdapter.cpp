@@ -1,4 +1,5 @@
 #include "ZiplineAdapter.h"
+#include "Interop.h"
 #include "ZiplineStorage.h"
 #include "ll/api/memory/Hook.h"
 #include "ll/api/mod/NativeMod.h"
@@ -115,7 +116,7 @@ bool select(Player& p,ItemStack const& item,BlockPos const& pos) {
     if(!accepting.load() || !p.getLevel().isClientSide() || !p.isLocalPlayer() || !p.hasRuntimeID() || item.isNull())return false;
     auto name=item.getTypeName();
     bool shear=name=="minecraft:shears";
-    if(!shear && name!=ropeId)return false;
+    if((!shear && name!=ropeId) || interop::replaying())return false;
     auto current=visible.load();
     if(!current || current->actor!=std::uint64_t(p.getRuntimeID().rawID) ||
         current->dimension!=int(p.getDimensionId()))return false;

@@ -184,7 +184,7 @@ void keyboard(ll::event::KeyInputEvent& e) {
         if(code==menuHeld)menuHeld=0;
         return;
     }
-    if(e.isCancelled() || e.controller().mTextboxIsFocused)return;
+    if(e.isCancelled() || e.controller().mTextboxIsFocused || interop::replaying())return;
     if(hud::key(code,true)){e.cancel();return;}
     if(!accept || hud::visible())return;
     auto client=ll::service::getClientInstance();
@@ -259,10 +259,11 @@ void local(LocalPlayer& p) {
     IClientInstance& c=p.mClient;
     auto cfg=settings::current();
     Id id(p.getRuntimeID().rawID);
-    bool localWorld=bool(ll::service::getServerInstance()) && !interop::replaying();
+    bool const replay=interop::replaying();
+    bool localWorld=bool(ll::service::getServerInstance()) && !replay;
     bool playable=localWorld && cfg.enabled && p.isAlive() && !p.isSpectator();
     bool focused=playable && c.isInGameInputEnabled() && c.getMouseGrabbed() && !hud::visible();
-    bool allowed=focused && !interop::blocked(id);
+    bool allowed=focused && !interop::blocked(id,replay);
     auto const combat=allowed?interop::combatFrame(id,int(p.getDimensionId())):interop::CombatFrame{};
     bool battle=combat.battle;
     accept=allowed;
@@ -775,6 +776,7 @@ public:
             clicks=bus.emplaceListener<ll::event::MouseInputEvent>([](ll::event::MouseInputEvent& e){
                 auto button=e.actionButtonId();
                 if(active && button>=1 && button<=5 && button!=4){
+                    if(e.buttonData() && interop::replaying())return;
                     int code=int(button)-100;
                     if(!e.buttonData())hook::key(code,false);
                     else if(accept && !e.isCancelled() && !hud::visible()){

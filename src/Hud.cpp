@@ -266,7 +266,7 @@ LL_TYPE_INSTANCE_HOOK(Exit,ll::memory::HookPriority::Normal,UIScene,&UIScene::$o
 void pointer(ll::event::MouseInputEvent& e) {
     if(!visible() || !foreground || e.isCancelled())return;
     auto button=e.actionButtonId();
-    if(button!=1 && button!=4)return;
+    if((button!=1 && button!=4) || interop::replaying())return;
     e.cancel();
     std::lock_guard lock(guard);
     if(button==4){
@@ -284,6 +284,10 @@ void render(ll::event::BeforeUIRenderEvent& e){
     if(static_cast<AbstractScene const*>(&current)!=scene)return;
     foreground=scene==stack(ui.mClient)->getTopScene();
     if(!foreground)return;
+    if(interop::replaying()){
+        if(!popping.exchange(true))stack(ui.mClient)->schedulePopScreen(1);
+        return;
+    }
     e.cancel();
     bool close{};
     {
@@ -307,7 +311,7 @@ void draw(ll::event::AfterUIRenderEvent& e){
     auto screen=e.screenView().getScreenName();
     if(screen!="hud_screen" && screen!="hud.hud_screen")return;
     auto& ui=e.uiRenderContext();
-    if(!ui.mClient.isPrimaryClient() || ui.mClient.getOptions().getHideHud())return;
+    if(!ui.mClient.isPrimaryClient() || ui.mClient.getOptions().getHideHud() || interop::replaying())return;
     UIScene const& current=ui.mCurrentScene;
     auto const* top=ui.mClient.getTopScene();
     if(!gameplayLayer(ui.mClient.isInGameInputEnabled(),

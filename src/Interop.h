@@ -11,7 +11,8 @@ void publish(std::uint64_t actor, bool running, bool fastSwimming, float stamina
 void reset() noexcept;
 
 // Live speed gates. Call outside game-state locks. Ordinary combat alone is allowed.
-[[nodiscard]] bool blocked(std::uint64_t actor) noexcept;
+[[nodiscard]] bool replaying() noexcept;
+[[nodiscard]] bool blocked(std::uint64_t actor, bool playbackActive = replaying()) noexcept;
 [[nodiscard]] bool epicCombat() noexcept;
 [[nodiscard]] bool epicMenuOpen() noexcept;
 struct CombatFrame {
@@ -22,6 +23,5 @@ struct CombatFrame {
 };
 std::uint32_t dodgeExchange(std::uint32_t operation, EpicParcoolDodgeV1 const* data) noexcept;
 [[nodiscard]] CombatFrame combatFrame(std::uint64_t actor, std::int32_t dimension) noexcept;
-[[nodiscard]] bool replaying() noexcept;
 
 } // namespace parcool::interop

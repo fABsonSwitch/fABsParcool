@@ -16,6 +16,12 @@
 #include <string_view>
 #include <thread>
 
+#if defined(PARCOOL_PLAYBACK_SDK_TEST) && !defined(PARCOOL_TEST_DLL)
+#include <abi.h>
+static_assert(PLAYBACK_API_VERSION == 1 && sizeof(PlaybackState) == 72);
+static_assert(offsetof(PlaybackState, flags) == 8 && offsetof(PlaybackApiV1, getState) == 8);
+#endif
+
 #ifdef PARCOOL_TEST_DLL
 namespace {
 uint32_t mode{};
@@ -30,7 +36,7 @@ struct State {
 static_assert(sizeof(State) == 72);
 bool getState(State* state) {
     if (!state || state->size != sizeof(State)) return false;
-    state->flags = mode;
+    state->flags = mode & 0x3ffu;
     state->version = mode == 104 ? 2 : 1;
     if (mode == 105) state->size = 8;
     return mode != 106;
@@ -167,10 +173,21 @@ void fixtureTests(ParcoolApiV1 const& api) {
         setMode(flag);
         CHECK(!replaying() && !blocked(707));
     }
-    for (auto flag : {4, 8, 16, 32, 512, 4 | 8 | 64}) {
-        setMode(flag);
-        CHECK(replaying() && blocked(707));
+    // The high bit separates valid combinations from the invalid API fixtures above.
+#ifdef PARCOOL_PLAYBACK_SDK_TEST
+    constexpr uint32_t stopMask = PLAYBACK_STATE_REPLAY_ACTIVE | PLAYBACK_STATE_REPLAY_PAUSED |
+        PLAYBACK_STATE_EXPORTING | PLAYBACK_STATE_PREVIEWING | PLAYBACK_STATE_CATCHING_UP;
+#else
+    constexpr uint32_t stopMask = 4u | 8u | 16u | 32u | 512u;
+#endif
+    for (uint32_t flags = 0; flags < 1024; ++flags) {
+        setMode(0x10000u | flags);
+        bool const stop = (flags & stopMask) != 0;
+        bool const sampled = replaying();
+        CHECK(sampled == stop && blocked(707, sampled) == stop && blocked(707) == stop);
     }
+    setMode(1);
+    CHECK(!replaying() && !blocked(707));
     CHECK(FreeLibrary(playback));
     CHECK(!GetModuleHandleW(L"playback.dll") && !replaying() && !blocked(707));
 }

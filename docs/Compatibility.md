@@ -43,7 +43,7 @@ Epic Fight builds with `EpicFight_ParcoolDodgeV1` can accept a separate ParCool 
 The optional rolls use Epic Fight 21.18.0 and Epic ParCool 21.1.0. Build the Epic Fight exportSword tool with support for `--parcool-rolls`, then run `python tools/convert_epic_rolls.py <epic-tools> <exportSword.exe> <epic-fight.jar> <epic-parcool.jar> build/pose/rolls.animation.json` before packaging. The client ZIP contains the converted tracks. Neither JAR is required at runtime.
 
 * Epic Fight's optional `EpicFight_InCombatV1` reports combat mode. Combat alone does not veto speed. When available, `EpicFight_CameraV1(0,0)` mask 2 identifies modal controls and `EpicFight_EmoteV1(actor)` identifies an active gesture. Both withhold speed. Camera pivot ownership alone leaves movement available. The probes neither spend Epic Fight stamina nor reserve its skills.
-* Playback ABI v1 is read through `playback_acquire_api` and `getState`. Active replay, replay pause, export, preview and catch-up suppress live movement. Recording or pausing recording alone leaves movement available. Missing or unsupported interfaces give no signal. This read-only probe does not record an action channel.
+* Playback ABI v1 is read through `playback_acquire_api` and `getState`. Active replay, replay pause, export, preview and catch-up suppress live movement, skill input, stamina and targeting overlays, cached cables and grapple camera effects. Recording or pausing recording alone leaves movement available. Missing or unsupported interfaces give no signal. This read-only probe does not record an action channel.
 * No Punchy, Moves or Physics Pro body, camera or held-item ownership is inferred from their presence.
 
 ## Offline verification
@@ -60,5 +60,7 @@ cl.exe /nologo /std:c++20 /W4 /WX /MD /EHa ../../tests/InteropTests.cpp ../../sr
 ./InteropTests.exe --fixtures
 Pop-Location
 ```
+
+The fixtures exercise all 1,024 combinations of the ten v1 state flags. To compare the flags and structure offsets directly with the Playback SDK, add `/DPARCOOL_PLAYBACK_SDK_TEST /I"path-to-playback-headers"` to the executable build. The include directory must contain Playback's `abi.h`.
 
 For the Light stamina HUD, supply the local ParCool 4.0.2.0 JAR to `python -B tools/convert_stamina.py <jar>` before compiling. The tool checks the original indexed 9×9 PNG format and writes only the ignored `build/art/StaminaSprites.h`. Keep this generated art private. Run `cl.exe /nologo /std:c++20 /W4 /WX /MD /EHa ../../tests/StaminaBarTests.cpp /FeStaminaBarTests.exe` from the same scratch directory and execute `./StaminaBarTests.exe` to exercise the renderer without the game.

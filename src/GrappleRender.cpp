@@ -1,4 +1,5 @@
 #include "GrappleAdapter.h"
+#include "Interop.h"
 #include "GrappleMesh.h"
 #include "GrappleCamera.h"
 #include "ZiplineAdapter.h"
@@ -71,6 +72,7 @@ std::atomic_uint64_t fovFrames{},bankFrames{};
 bool cableInstalled{},fovInstalled{},bankInstalled{};
 
 bool matches(IClientInstance& client,CameraFrame const& frame) {
+    if(interop::replaying())return false;
     auto* player=client.getLocalPlayer();
     if(!player || player!=frame.player || !player->hasRuntimeID() || !player->mLevel ||
        uint64_t(player->getRuntimeID().rawID)!=frame.actor || int(player->getDimensionId())!=frame.dimension ||
@@ -209,7 +211,7 @@ LL_TYPE_INSTANCE_HOOK(CablePass,ll::memory::HookPriority::Low,LevelRendererPlaye
     auto level=reinterpret_cast<uintptr_t>(&mLevel);
     if(f && f->level!=level)f.reset();
     if(lines && lines->level!=level)lines.reset();
-    if(!f && !lines)return;
+    if((!f && !lines) || interop::replaying())return;
     try {draw(ctx,f.get(),lines.get());}catch(...){++failed;if(lines)++zipFailures;}
 }
 } // namespace
