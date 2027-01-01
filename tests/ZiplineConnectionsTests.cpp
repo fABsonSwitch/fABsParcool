@@ -10,6 +10,26 @@ int main() {
     Connections world;
     Rope rope;
     Hook a{{0,80,0},{1,0,0}}, b{{192,80,0},{-1,0,0}}, c{{30,86,10}};
+    for(auto name:{"","minecraft:unknown","minecraft:info_update","minecraft:info_update2"}) {
+        auto probe=probeHook(a.cell,name,{});
+        assert(!probe.hook && !probe.detached(a.normal));
+    }
+    for(auto name:{"minecraft:air","minecraft:stone"})assert(probeHook(a.cell,name,{}).detached(a.normal));
+    for(auto face:{"","unsupported"}) {
+        auto iron=probeHook(a.cell,"parcool:iron_zipline_hook",face);
+        auto wood=probeHook(c.cell,"parcool:wooden_zipline_hook",face);
+        assert(!iron.hook && !iron.detached(a.normal));
+        assert(wood.hook && !wood.detached({}) && wood.face==Cell{} && wood.hook->point()==c.point());
+    }
+    int side=0;
+    for(auto face:{"down","up","north","south","west","east"}) {
+        auto normal=normals[++side];
+        auto iron=probeHook(a.cell,"parcool:iron_zipline_hook",face);
+        auto wood=probeHook(c.cell,"parcool:wooden_zipline_hook",face);
+        assert(iron.hook && iron.face==normal && !iron.detached(normal) && iron.detached({}));
+        assert(wood.hook && wood.face==normal && !wood.detached({}) && wood.detached(normal));
+        assert(iron.detached(a.normal)==(normal!=a.normal));
+    }
     bool missing=false, obstruction=false;
     int samples=0;
     auto use=[&](std::optional<Hook> next,bool crouch=false) {

@@ -55,21 +55,16 @@ bool loaded(BlockSource& region,Cell c) {
     return validCell(c) && c[1]>=region.getMinHeight() && c[1]<region.getMaxHeight()
         && region.hasChunksAt(position(c),0,false);
 }
-std::optional<Hook> readHook(BlockSource& region,Cell c,Cell* faceOut=nullptr) {
+HookProbe readHook(BlockSource& region,Cell c) {
     auto const& block=region.getBlock(position(c));
-    bool wood=block.getTypeName()=="parcool:wooden_zipline_hook";
-    if(!wood && block.getTypeName()!="parcool:iron_zipline_hook")return {};
+    auto const name=block.getTypeName();
+    if(name!="parcool:wooden_zipline_hook" && name!="parcool:iron_zipline_hook")
+        return probeHook(c,name,{});
     auto const& tag=block.mSerializationId.get();
-    if(!tag.contains("states",Tag::Type::Compound))return {};
+    if(!tag.contains("states",Tag::Type::Compound))return probeHook(c,name,{});
     auto const& states=tag.at("states").get<CompoundTag>();
-    if(!states.contains("minecraft:block_face",Tag::Type::String))return {};
-    auto const& face=states.at("minecraft:block_face").get_ref<std::string const&>();
-    constexpr std::string_view faces[]{"down","up","north","south","west","east"};
-    for(int i=0;i<6;++i)if(face==faces[i]) {
-        if(faceOut)*faceOut=normals[i+1];
-        return Hook{c,wood?Cell{}:normals[i+1]};
-    }
-    return {};
+    if(!states.contains("minecraft:block_face",Tag::Type::String))return probeHook(c,name,{});
+    return probeHook(c,name,states.at("minecraft:block_face").get_ref<std::string const&>());
 }
 bool powered(ServerPlayer& p,Cell c,Cell face) {
     // Only the supporting block supplies a signal to the Java hook.
@@ -128,7 +123,8 @@ bool select(Player& p,ItemStack const& item,BlockPos const& pos) {
     auto& region=p.getDimensionBlockSource();
     if(!loaded(region,c))return false;
     bool secondary=p.isSneaking();
-    if(!readHook(region,c) && (shear || !secondary))return false;
+    auto probe=readHook(region,c);
+    if(!probe.hook && (!probe.missing || shear || !secondary))return false;
     std::lock_guard lock(input);
     pending=Click{current->actor,current->dimension,p.getSelectedItemSlot(),c,shear,secondary};
     return true;
@@ -172,7 +168,9 @@ void interact(ServerPlayer& p,Click use) {
     if(dot(d,d)>49.)return;
     ItemStack item(p.getSelectedItem());
     if(item.isNull() || item.getTypeName()!=(use.shear?"minecraft:shears":ropeId))return;
-    auto target=readHook(region,use.cell);
+    auto probe=readHook(region,use.cell);
+    if(!probe.hook && !probe.missing)return;
+    auto target=probe.hook;
     if(use.shear) {
         if(!target)return;
         auto before=graph.lines.size();
@@ -200,7 +198,12 @@ void interact(ServerPlayer& p,Click use) {
                 b.min.x<box.max.x && b.min.y<box.max.y && b.min.z<box.max.z)return true;
             return false;
         };
-        auto result=graph.use(rope,target,use.secondary,[&](Cell c){return readHook(region,c);},obstacle);
+        HookProbe first;
+        if(target && rope.anchor) {
+            first=readHook(region,*rope.anchor);
+            if(!first.hook && !first.missing)return;
+        }
+        auto result=graph.use(rope,target,use.secondary,[&](Cell){return first.hook;},obstacle);
         constexpr char const* names[]={"Straight","Normal","Loose","Very loose"};
         switch(result) {
         case Result::Pass:return;
@@ -271,13 +274,13 @@ void hostTick(ServerPlayer& p,bool enabled) {
             bool signal=false,both=true;
             for(Cell c:{l.first,l.second}) {
                 if(!loaded(region,c)){both=false;continue;}
-                Cell face{};
-                auto hook=readHook(region,c,&face);
-                if(!hook || hook->normal!=(c==l.first?l.firstNormal:l.secondNormal)) {
+                auto probe=readHook(region,c);
+                if(probe.detached(c==l.first?l.firstNormal:l.secondNormal)) {
                     detach(p,c);
                     return;
                 }
-                signal=signal || powered(p,c,face);
+                if(probe.face==Cell{}){both=false;continue;}
+                signal=signal || powered(p,c,probe.face);
             }
             if((both || signal) && l.powered!=signal){l.powered=signal;changed=true;}
         }

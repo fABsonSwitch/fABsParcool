@@ -4,10 +4,33 @@
 #include <set>
 #include <sstream>
 #include <locale>
+#include <string_view>
 
 namespace parcool::zipline {
 inline constexpr std::size_t maxConnections=16384;
 inline constexpr Cell normals[]={{},{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};
+struct HookProbe {
+    std::optional<Hook> hook;
+    Cell face{};
+    bool missing{};
+    bool detached(Cell expected) const noexcept {
+        return missing || (hook && hook->normal!=expected);
+    }
+};
+
+// Missing orientation data is inconclusive. Keep existing connections until
+// the host sees a real replacement or a confirmed change of iron hook face.
+inline HookProbe probeHook(Cell c,std::string_view name,std::string_view face) {
+    if(name.empty() || name=="minecraft:unknown" || name=="minecraft:info_update" ||
+       name=="minecraft:info_update2")return {};
+    bool wood=name=="parcool:wooden_zipline_hook";
+    if(!wood && name!="parcool:iron_zipline_hook")return {{},{},true};
+    constexpr std::string_view faces[]{"down","up","north","south","west","east"};
+    for(int i=0;i<6;++i)if(face==faces[i])
+        return {Hook{c,wood?Cell{}:normals[i+1]},normals[i+1]};
+    if(wood)return {Hook{c,{}}};
+    return {};
+}
 inline constexpr bool validCell(Cell p) {
     return p[0]>=-30000000 && p[0]<=30000000 && p[2]>=-30000000 && p[2]<=30000000
         && p[1]>=-32768 && p[1]<=32767;

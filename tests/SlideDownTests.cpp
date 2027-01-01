@@ -1,4 +1,5 @@
 #include "../src/SlideDown.h"
+#include "../src/Friction.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -139,6 +140,27 @@ void host() {
 }
 }
 int main() {
+    struct Body { int mInvulnerableTime; } original{9}, other{2};
+    Body* active=&original;
+    auto lookup=[&]{return active;};
+    for(int ticks:{0,1,9,20}) {
+        original.mInvulnerableTime=ticks;
+        parcool::applyFriction(original,lookup,[&]{
+            CHECK(original.mInvulnerableTime==0);
+            original.mInvulnerableTime=10;
+        });
+        CHECK(original.mInvulnerableTime==ticks);
+    }
+    try {
+        parcool::applyFriction(original,lookup,[]{throw 1;});
+    } catch(int) {}
+    CHECK(original.mInvulnerableTime==20);
+    parcool::applyFriction(original,lookup,[&]{active=&other;});
+    CHECK(other.mInvulnerableTime==2 && original.mInvulnerableTime==0);
+    active=&original;
+    original.mInvulnerableTime=5;
+    parcool::applyFriction(original,lookup,[&]{active=nullptr;});
+    CHECK(original.mInvulnerableTime==0);
     eligibility();movement();host();
     std::printf("PASS %d Slide Down checks\n",checks);
 }

@@ -14,6 +14,7 @@
 #include "GrappleAdapter.h"
 #include "ZiplineAdapter.h"
 #include "ZiplineRider.h"
+#include "Friction.h"
 #include "mc/deps/vanilla_components/HorizontalCollisionFlagComponent.h"
 #include "mc/deps/vanilla_components/VerticalCollisionFlagComponent.h"
 #include "mc/world/phys/AABB.h"
@@ -693,7 +694,12 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         hit.mKnockback=false;
         hit.mIgnition=false;
         hit.mExtraKnockbackPower=0.f;
-        hurt(source,frictionDamage,hit);
+        auto& level=getLevel();
+        auto const actorId=getRuntimeID();
+        auto resolve=[&]{return level.getRuntimeEntity(actorId,false);};
+        if(resolve()!=this)return;
+        parcool::applyFriction(static_cast<::Actor&>(*this),resolve,[&]{hurt(source,frictionDamage,hit);});
+        if(resolve()!=this)return;
     }
     if(active)learning::tick(*this);
     if(hostSpeed || desired>0)hostSpeed=speed(*this,desired);
