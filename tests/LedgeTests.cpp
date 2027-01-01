@@ -39,6 +39,44 @@ struct Test {
 };
 }
 int main(){
+    // Run the two state machines in Client.cpp order. Epic ParCool vetoes
+    // Climb Up when a permitted Wall Jump can start on the same press.
+    for(bool epic:{false,true})for(bool locked:{false,true})for(bool unlocked:{false,true})
+    for(int air:{3,4,9})for(float yaw:{-90.f,-46.f,-45.f,0.f,45.f,46.f,90.f}){
+        Test f;
+        Wall wall;
+        SuperSprint sprint;
+        f.k.epic=epic;
+        f.k.inaction=locked;
+        f.k.yaw=yaw;
+        auto step=[&](bool pressed){
+            wall.step(f.in,f.motion,sprint,pressed,false,unlocked,true,f.state.controlling(),
+                      [&](bool){return Wall::Frame{.direction={0,1},.yaw=yaw,.headYaw=yaw};});
+            f.k.leftWall=wall.jumped;
+            f.k.allowHang=!wall.jumped;
+            f.k.jump=pressed;
+            return f.tick();
+        };
+        f.in.onGround=true;
+        step(false);
+        f.in.onGround=false;
+        // The first airborne sample still sees the preceding ground contact.
+        for(int tick=0;tick<air;++tick)step(false);
+        CHECK(f.state.hanging);
+        int const before=f.motion.stamina;
+        auto const result=step(true);
+        bool const jump=unlocked && air>=4 && std::abs(yaw)>45.f;
+        bool const climb=!jump && !(epic && locked);
+        CHECK(wall.jumped==jump && !wall.ran);
+        CHECK(f.state.climbing()==climb && result.hasTarget==climb);
+        CHECK(!f.state.hanging && !result.launch);
+        CHECK(f.motion.stamina==before-((jump||climb)?50:0));
+        if(jump)CHECK(wall.mirrored==(yaw>0));
+        f.k.inaction=false;
+        step(true);
+        CHECK(!wall.jumped && !f.state.started);
+        CHECK(f.motion.stamina==before-((jump||climb)?50:0));
+    }
     for(bool epic:{false,true}){
         Test f;
         f.start();
