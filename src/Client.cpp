@@ -716,6 +716,13 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         auto step=host.movement;
         host.movement={};
         bool wholeStep=std::exchange(host.wholeStep,false);
+        // A host already at the start of the requested step can apply it
+        // inside travel. Replaying it here would extend the action by one.
+        if(crawl::finishHostStep() && wholeStep) {
+            step.horizontal=false;
+            wholeStep=false;
+            host.nextSlide.reset();
+        }
         // The host can take a second travel step just before the client
         // publishes its next sample. Bridge that one step only, using the
         // latched slide curve. Never extend the last tick or repeat a jump.

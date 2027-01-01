@@ -13,6 +13,9 @@
 #include "mc/world/phys/AABB.h"
 #ifndef PARCOOL_CRAWL_TEST
 #include "Dive.h"
+#include "TravelStep.h"
+#include <mutex>
+#include <optional>
 #include "HideAdapter.h"
 #include "mc/deps/vanilla_components/StateVectorComponent.h"
 #include "ll/api/memory/Hook.h"
@@ -122,6 +125,9 @@ Travel clientTravel, hostTravel;
 Travel integratedPlayer;
 std::atomic_bool skydive{};
 Travel clientStep, hostStep;
+std::mutex pendingLock;
+std::optional<TravelStep> pendingStep;
+std::atomic_bool queued{};
 bool installed{};
 
 // An integrated server tick may process zero, one or multiple movement
@@ -209,7 +215,16 @@ LL_STATIC_HOOK(
     // different sprint flags on the client and the integrated host. Only
     // suppress that input for this travel step. Leave collision, gravity,
     // friction and the player's held keys to the engine.
-    bool const owned = owns(clientStep, shape) || owns(hostStep, shape);
+    bool owned = owns(clientStep, shape) || owns(hostStep, shape);
+    if (queued.load() && owns(integratedPlayer,shape)) {
+        auto const& pos = *motion.mPos;
+        std::lock_guard lock(pendingLock);
+        if (pendingStep && pendingStep->take(pos.x,shape.mAABB->min.y,pos.z)) {
+            motion.mPosDelta->x=pendingStep->dx;
+            motion.mPosDelta->z=pendingStep->dz;
+            owned=true;
+        }
+    }
     if (owned) {
         auto& local=*travel.mLocalMovementVelocity;
         struct Restore {
@@ -280,6 +295,7 @@ void apply(Player& p, bool held, Pose& pose) {
 
 void reset() noexcept {
 #ifndef PARCOOL_CRAWL_TEST
+    finishHostStep();
     clientStep.clear();
     hostStep.clear();
     skydive.store(false);
@@ -291,11 +307,26 @@ void reset() noexcept {
 }
 #ifndef PARCOOL_CRAWL_TEST
 void setSkydive(bool active) noexcept { skydive.store(active); }
+bool finishHostStep() noexcept {
+    if (!queued.exchange(false)) return false;
+    std::lock_guard lock(pendingLock);
+    bool const used=pendingStep && pendingStep->consumed;
+    pendingStep.reset();
+    return used;
+}
 void ownStep(Player& p, bool server, bool active) noexcept {
     auto& step=server ? hostStep : clientStep;
+    if (!server) finishHostStep();
     try {
         step.watch(p, active && p.isAlive() && !p.isFlying() && !p.isGliding() && !p.isInWater() &&
                       !p.isSpectator() && !p.getVehicle());
+        if (!server && active && step.shape.load()) {
+            auto const pos=p.getFeetPos();
+            auto const& v=p.getPosDelta();
+            std::lock_guard lock(pendingLock);
+            pendingStep=TravelStep{pos.x,pos.y,pos.z,v.x,v.z};
+            queued=true;
+        }
     } catch (...) { step.clear(); }
 }
 bool start() noexcept {
@@ -305,6 +336,7 @@ bool start() noexcept {
     } catch (...) { return false; }
 }
 bool stop() noexcept {
+    finishHostStep();
     clientStep.clear();
     hostStep.clear();
     skydive.store(false);

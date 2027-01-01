@@ -1,4 +1,5 @@
 #include "../src/Slide.h"
+#include "../src/TravelStep.h"
 #include "../src/SuperSprint.h"
 
 #include <cmath>
@@ -141,6 +142,12 @@ void testStopsAndGates() {
 } // namespace
 
 int main() {
+    TravelStep queued{613.5f,146.f,-3519.045f,0.f,.220f};
+    CHECK(!queued.take(613.5f,146.f,-3519.226f));
+    CHECK(!queued.take(613.5f,147.f,-3519.045f));
+    CHECK(!queued.take(613.51f,146.f,-3519.045f));
+    CHECK(queued.take(613.5f,146.f,-3519.046f));
+    CHECK(!queued.take(613.5f,146.f,-3519.045f));
     testJavaGrid();
     testCrawlRequest(false);
     testCrawlRequest(true);
