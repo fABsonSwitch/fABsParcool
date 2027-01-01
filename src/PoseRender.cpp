@@ -96,6 +96,16 @@ struct Guard {
     ~Guard() { --active; }
 };
 
+bool movesReserved(std::uint64_t actor, int tick) {
+    HMODULE moves{};
+    if (!GetModuleHandleExW(0,L"fABsPunchyMoves.dll",&moves)) return false;
+    using Query=std::uint32_t(*)(std::uint32_t,std::uint64_t,std::int32_t) noexcept;
+    auto released=std::bit_cast<Query>(GetProcAddress(moves,"PunchyMoves_ReleaseBodyV1"));
+    bool reserved=!released || released(0,actor,tick)!=1;
+    FreeLibrary(moves);
+    return reserved;
+}
+
 bool epicReserved(std::uint64_t actor) {
     HMODULE epic{};
     if (!GetModuleHandleExW(0,L"fABsEpicFight.dll",&epic)) return false;
@@ -255,11 +265,12 @@ struct Scope {
                 return;
             }
         }
-        // Moves exclusively submits its draws, including any delegated samples.
-        if (edits.size()>=4 || GetModuleHandleW(L"fABsPunchyMoves.dll") ||
-            interop::replaying() || epicReserved(state.actor)) return;
+        if (edits.size()>=4) return;
         auto const frame=state.sample(pose::unit(render->mFrameAlpha));
         if (!frame.applyBody || !(frame.blend>0)) return;
+        // Older Moves versions own the draw. Newer ones can explicitly
+        // return it while disabled, without overriding combat or replays.
+        if (interop::replaying() || movesReserved(state.actor,state.tick) || epicReserved(state.actor)) return;
         std::array<rig::Node,26> nodes{};
         for (std::size_t i=0;i<n;++i) {
             auto& b=bones[i];

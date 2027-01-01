@@ -24,7 +24,7 @@ bool confirmed() noexcept;
 bool requestSlide() noexcept;
 // Another action supplies this side's whole horizontal step. Drop walking
 // acceleration on that side only, until its next tick says otherwise.
-void ownStep(Player& player, bool server, bool active) noexcept;
+void ownStep(Player& player, bool server, bool active, bool launch=false) noexcept;
 bool finishHostStep() noexcept;
 bool pending() noexcept;
 

@@ -102,9 +102,11 @@ struct Target {
 struct Travel {
     std::atomic<::AABBShapeComponent const*> shape{};
     std::atomic<std::shared_ptr<Target const>> target{};
+    std::atomic_bool launching{};
     std::atomic_uint seen{}, lowBefore{}, lowAtMove{}, lowAfter{};
 
     void clear() noexcept {
+        launching=false;
         shape.store(nullptr);
         target.store(nullptr);
     }
@@ -123,6 +125,22 @@ struct Travel {
 };
 Travel clientTravel, hostTravel;
 Travel integratedPlayer;
+// Travel callbacks execute on the owning simulation thread. Never retain
+// a player reference across frames or rewrite speed through a collision.
+struct AirCarry {
+    ::AABBShapeComponent const* shape{};
+    TravelStep step{};
+    void apply(::AABBShapeComponent const& box, ::StateVectorComponent& motion) noexcept {
+        if (shape!=&box) return;
+        shape=nullptr;
+        auto const& pos=*motion.mPos;
+        auto& v=*motion.mPosDelta;
+        if (!(v.y>0.f && std::abs((box.mAABB->min.y-step.y)-step.dy)<.005f)) return;
+        if (std::abs((pos.x-step.x)-step.dx)<.005f) v.x=TravelStep::airDrag(step.dx,v.x);
+        if (std::abs((pos.z-step.z)-step.dz)<.005f) v.z=TravelStep::airDrag(step.dz,v.z);
+    }
+};
+thread_local AirCarry localCarry,serverCarry;
 std::atomic_bool skydive{};
 Travel clientStep, hostStep;
 std::mutex pendingLock;
@@ -210,18 +228,26 @@ LL_STATIC_HOOK(
                    : hostTravel.shape.load() == &shape ? &hostTravel : nullptr;
     bool const watched = sample && prepare(*sample, shape);
     if (skydive.load() && integratedPlayer.shape.load()==&shape) skyStep(shape,motion);
-    // Slide and Dodge supply the entire horizontal velocity. Bedrock's
+    localCarry.apply(shape,motion);
+    serverCarry.apply(shape,motion);
+    // Slide, Dodge and Long Jump supply the entire horizontal velocity. Bedrock's
     // native crawl can add forward acceleration a second time, with
     // different sprint flags on the client and the integrated host. Only
     // suppress that input for this travel step. Leave collision, gravity,
     // friction and the player's held keys to the engine.
-    bool owned = owns(clientStep, shape) || owns(hostStep, shape);
+    bool const localStep = owns(clientStep, shape);
+    bool owned = localStep || owns(hostStep, shape);
+    bool airborne = owned && (localStep ? clientStep : hostStep).launching.exchange(false);
     if (queued.load() && owns(integratedPlayer,shape)) {
         auto const& pos = *motion.mPos;
         std::lock_guard lock(pendingLock);
         if (pendingStep && pendingStep->take(pos.x,shape.mAABB->min.y,pos.z)) {
             motion.mPosDelta->x=pendingStep->dx;
             motion.mPosDelta->z=pendingStep->dz;
+            if (pendingStep->launch) {
+                motion.mPosDelta->y=pendingStep->dy;
+                airborne=true;
+            }
             owned=true;
         }
     }
@@ -233,6 +259,15 @@ LL_STATIC_HOOK(
             ~Restore() { value.x=x; value.z=z; }
         } restore{local,local.x,local.z};
         local.x=local.z=0.f;
+        // Bedrock integrates and damps the velocity after this system returns.
+        // Carry one sample through the next call, after contact is resolved.
+        if (airborne) {
+            auto& carry=localStep ? localCarry : serverCarry;
+            auto const& v=*motion.mPosDelta;
+            auto const& pos=*motion.mPos;
+            carry.step={pos.x,shape.mAABB->min.y,pos.z,v.x,v.z,false,true,v.y};
+            carry.shape=&shape;
+        }
         origin(context, ground, snow, equipment, input, shape, rotation, flags, fall, travel, motion, region);
     } else {
         origin(context, ground, snow, equipment, input, shape, rotation, flags, fall, travel, motion, region);
@@ -314,17 +349,18 @@ bool finishHostStep() noexcept {
     pendingStep.reset();
     return used;
 }
-void ownStep(Player& p, bool server, bool active) noexcept {
+void ownStep(Player& p, bool server, bool active, bool launch) noexcept {
     auto& step=server ? hostStep : clientStep;
     if (!server) finishHostStep();
     try {
         step.watch(p, active && p.isAlive() && !p.isFlying() && !p.isGliding() && !p.isInWater() &&
                       !p.isSpectator() && !p.getVehicle());
+        step.launching=active && launch;
         if (!server && active && step.shape.load()) {
             auto const pos=p.getFeetPos();
             auto const& v=p.getPosDelta();
             std::lock_guard lock(pendingLock);
-            pendingStep=TravelStep{pos.x,pos.y,pos.z,v.x,v.z};
+            pendingStep=TravelStep{pos.x,pos.y,pos.z,v.x,v.z,false,launch,v.y};
             queued=true;
         }
     } catch (...) { step.clear(); }

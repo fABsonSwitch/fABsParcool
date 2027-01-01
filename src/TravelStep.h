@@ -6,6 +6,15 @@ namespace parcool {
 struct TravelStep {
     float x{}, y{}, z{}, dx{}, dz{};
     bool consumed{};
+    bool launch{};
+    float dy{};
+
+    // Keep blocked axes, direction changes and external forces intact.
+    // Java takes its first drag sample in air, including on slippery blocks.
+    static constexpr float airDrag(float launchSpeed, float after) noexcept {
+        if (!(launchSpeed*after>0.f && after*after<=launchSpeed*launchSpeed)) return after;
+        return launchSpeed*.91f;
+    }
 
     bool take(float px, float py, float pz) noexcept {
         if (consumed) return false;

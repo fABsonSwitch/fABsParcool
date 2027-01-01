@@ -142,6 +142,15 @@ void testStopsAndGates() {
 } // namespace
 
 int main() {
+    CHECK(std::abs(TravelStep::airDrag(.72548f,.396f)-.6601868f)<.00001f);
+    CHECK(TravelStep::airDrag(-.7f,-.38f)==-.7f*.91f);
+    CHECK(TravelStep::airDrag(.7f,0.f)==0.f);
+    CHECK(TravelStep::airDrag(.7f,-.2f)==-.2f);
+    CHECK(TravelStep::airDrag(.7f,.9f)==.9f);
+    TravelStep launch{614.5f,146.f,-3516.829f,0.f,.7f,false,true,.49f};
+    CHECK(!launch.take(614.5f,146.f,-3516.493f));
+    CHECK(launch.take(614.5f,146.f,-3516.829f) && launch.launch && launch.dy==.49f);
+    CHECK(!launch.take(614.5f,146.f,-3516.829f));
     TravelStep queued{613.5f,146.f,-3519.045f,0.f,.220f};
     CHECK(!queued.take(613.5f,146.f,-3519.226f));
     CHECK(!queued.take(613.5f,147.f,-3519.045f));

@@ -434,7 +434,7 @@ void local(LocalPlayer& p) {
             }
         }
         motion.stepLocomotion(input);
-        wall.local(p,input,motion,sprint,jump,takeoff,cfg.wallJump && has(Skill::WallJump),
+        wall.local(p,input,motion,sprint,jump,takeoff || leap.started,cfg.wallJump && has(Skill::WallJump),
                    cfg.wallRun && has(Skill::WallRun),crawl::doing() || vault.doing || horizontal.doing || wasOnLedge || cablePoint.has_value());
         if(wall.jumped || wall.ran){
             impulse={true,true,float(wall.x),float(wall.y),float(wall.z)};
@@ -460,7 +460,12 @@ void local(LocalPlayer& p) {
         if(leap.step(input,motion,sprint,shift,v.x,v.y,v.z,p.getRotation().y,canLeap && !vault.doing && !horizontal.doing,inCover)){
             auto boost=p.getEffect(8u);
             float normal=.42f+(boost?.1f*(1+boost->mAmplifier):0.f);
-            impulse={true,true,float(leap.x),float(leap.jumpY(normal)),float(leap.z)};
+            // Apply the local air input once. The integrated host receives
+            // the same velocity even when its sprint flag is a tick behind.
+            auto const direction=obstacle::horizontal(p.getRotation().y,1.);
+            double const push=(p.isSprinting()?.026:.02)*.98/std::max(1.,std::hypot(double(forward),double(left)));
+            impulse={true,true,float(leap.x+push*(direction[0]*forward+direction[2]*left)),
+                     float(leap.jumpY(normal)),float(leap.z+push*(direction[2]*forward-direction[0]*left))};
         }
         if(canLeap && leap.showStatus(sprint,motion))status=leap.progress(sprint);
         if(vault.doing)impulse={true,true,float(vault.x),float(vault.y),float(vault.z)};
@@ -641,11 +646,14 @@ void local(LocalPlayer& p) {
         // acceleration from a held direction must not be added on top.
         bool const wholeStep=!host.hookMotion && !impulse.active && !landing.active &&
                              (slide.doing || (dodgeState.doing && p.isOnGround()));
-        crawl::ownStep(p,false,wholeStep);
-        host.wholeStep=wholeStep;
+        // Queue the takeoff at the position where the client chose it. An
+        // integrated host may already be about to travel from this point.
+        bool const launch=leap.started && impulse.active && !host.hookMotion && !host.ledgePoint;
+        if(impulse.active)impulse.apply(p);
+        crawl::ownStep(p,false,wholeStep || launch,launch);
+        host.wholeStep=wholeStep || launch;
         host.nextSlide=wholeStep ? slide.nextStep() : std::nullopt;
         grounded=input.enabled && input.onGround && !takeoff && !impulse.active;
-        if(impulse.active)impulse.apply(p);
         if(impulse.active || landing.active || slide.doing || dodgeState.doing){
             auto const& d=p.getPosDelta();
             host.movement={impulse.active,impulse.horizontal || landing.active || slide.doing || dodgeState.doing,d.x,d.y,d.z};
@@ -726,7 +734,7 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         // A host already at the start of the requested step can apply it
         // inside travel. Replaying it here would extend the action by one.
         if(crawl::finishHostStep() && wholeStep) {
-            step.horizontal=false;
+            step={};
             wholeStep=false;
             host.nextSlide.reset();
         }
@@ -743,7 +751,7 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
                 wholeStep=true;
             }
         }
-        crawl::ownStep(*this,true,control && wholeStep);
+        crawl::ownStep(*this,true,control && wholeStep,wholeStep && step.active);
         bool const wallStep=host.alongWall;
         host.alongWall=false;
         if(control && host.clearFall)setFallDistance(0.f);
