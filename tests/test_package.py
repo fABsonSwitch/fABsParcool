@@ -141,7 +141,7 @@ class ClientPackage(unittest.TestCase):
                 return json.loads(archive.read(client.NAME+"/"+path))
             models = unpack(eq.traceur.MODEL)["minecraft:geometry"]
             shapes = {model["description"]["identifier"]: model["bones"] for model in models}
-            self.assertEqual(len(shapes), 3)
+            self.assertEqual(len(shapes), 6)
             self.assertEqual(shapes["geometry.parcool.traceur_held"][0]["binding"],
                              "q.item_slot_to_bone_name(c.item_slot)")
             atlas = unpack(eq.RP+"textures/item_texture.json")["texture_data"]
@@ -169,7 +169,22 @@ class ClientPackage(unittest.TestCase):
                 desc = unpack(eq.RP+"attachables/parcool."+key+".json")["minecraft:attachable"]["description"]
                 for field in ("held", "default"):
                     self.assertIn(client.NAME+"/"+eq.RP+desc["textures"][field]+".png", archive.namelist())
-                layer, sprite = desc["render_controllers"]
+                layer, combat, sprite = desc["render_controllers"]
+                active = combat[eq.traceur.COMBAT]
+                self.assertIn("!c.is_first_person", active)
+                self.assertIn("!q.is_in_ui && (c.owning_entity->v.ef_equipment)", active)
+                self.assertIn("q.is_in_ui || !", layer["controller.render.armor"])
+                for kind in ("combat", "combat_slim"):
+                    gear = shapes[desc["geometry"][kind]]
+                    self.assertEqual(len(gear), 2)
+                    joint = "forearm" if limb == "arm" else "shin"
+                    for side, part in zip(("right", "left"), gear):
+                        self.assertEqual(part["binding"], "'"+side+joint+"'")
+                        block, = part["cubes"]
+                        self.assertEqual(block["size"][0], 3 if joint == "forearm" and kind == "combat_slim" else 4)
+                        self.assertAlmostEqual(block["origin"][1]+block["size"][1], 24)
+                        self.assertEqual(block["uv"]["north"]["uv"][1], 26)
+                        self.assertEqual(block["uv"]["down"]["uv_size"][1], -4)
                 visible = layer["controller.render.armor"]
                 self.assertIn("!c.is_first_person", visible)
                 self.assertIn("ef_equipment", visible)
