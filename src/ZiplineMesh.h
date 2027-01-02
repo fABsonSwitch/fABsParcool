@@ -23,7 +23,8 @@ struct Mesh {
     std::uint32_t color;
     bool powered;
 
-    explicit Mesh(Cable const& line):color(line.color),powered(line.powered) {
+    Cable source;
+    explicit Mesh(Cable const& line):color(line.color),powered(line.powered),source(line) {
         auto const& shape=line.shape;
         int count=std::max(2,int(std::ceil(shape.length())));
         vertices.reserve(count*24+12);

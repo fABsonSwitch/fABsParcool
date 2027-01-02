@@ -26,6 +26,7 @@ struct Result {
     Swing pose{};
 };
 bool key(int code,bool pressed) noexcept;
+void replayTick(LocalPlayer&) noexcept;
 bool startRenderer() noexcept;
 bool stopRenderer() noexcept;
 bool stopAudio() noexcept;

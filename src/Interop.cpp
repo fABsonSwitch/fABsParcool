@@ -1,4 +1,5 @@
 #include "Interop.h"
+#include "third_party/playback/abi.h"
 
 #define PARCOOL_API_EXPORTS
 #include "../include/ParcoolApi.h"
@@ -111,25 +112,7 @@ bool vetoed(uint64_t actor) noexcept {
     return false;
 }
 
-// Playback ABI v1. Only the function-table prefix through getState is read.
-// The remaining 60 bytes of the 72-byte output are camera and timeline data.
-struct alignas(8) PlaybackState {
-    uint32_t structSize;
-    uint32_t apiVersion;
-    uint32_t flags;
-    std::byte timeline[60];
-};
-struct PlaybackPrefix {
-    uint32_t structSize;
-    uint32_t apiVersion;
-    bool (*getState)(PlaybackState*);
-};
-static_assert(sizeof(PlaybackState) == 72 && sizeof(PlaybackPrefix) == 16);
-constexpr uint32_t replayActive = 1u << 2;
-constexpr uint32_t replayPaused = 1u << 3;
-constexpr uint32_t exporting    = 1u << 4;
-constexpr uint32_t previewing   = 1u << 5;
-constexpr uint32_t catchingUp   = 1u << 9;
+static_assert(sizeof(PlaybackState)==72 && offsetof(PlaybackApiV1,getState)==8);
 } // namespace
 
 extern "C" ParcoolApiV1 const* fABsParcool_GetApi(uint32_t version) {
@@ -188,16 +171,25 @@ std::uint32_t dodgeExchange(std::uint32_t op, EpicParcoolDodgeV1 const* data) no
     return send ? send(op, data) : static_cast<uint32_t>(EPC_DENIED);
 }
 
+void withPlayback(void (*visit)(PlaybackApiV1 const&,void*),void* user) {
+    Module playback(L"playback.dll");
+    auto acquire=playback.find<decltype(&playback_acquire_api)>("playback_acquire_api");
+    auto api=acquire?acquire(1):nullptr;
+    if(api && api->structSize>=sizeof(PlaybackApiV1) && api->apiVersion==1 && api->getState &&
+       api->registerChannel && api->unregisterChannel && api->writeRecord)visit(*api,user);
+}
+
 bool replaying() noexcept {
     Module playback(L"playback.dll");
-    auto acquire = playback.find<PlaybackPrefix const* (*)(uint32_t)>("playback_acquire_api");
-    auto api = acquire ? acquire(1) : nullptr;
-    if (!api || api->structSize < sizeof(PlaybackPrefix) || api->apiVersion != 1 || !api->getState)
+    auto acquire=playback.find<decltype(&playback_acquire_api)>("playback_acquire_api");
+    auto api=acquire?acquire(1):nullptr;
+    if(!api || api->structSize<offsetof(PlaybackApiV1,registerChannel) || api->apiVersion!=1 || !api->getState)
         return false;
     PlaybackState state{};
-    state.structSize = sizeof(state);
-    if (!api->getState(&state) || state.structSize != sizeof(state) || state.apiVersion != 1) return false;
-    return (state.flags & (replayActive | replayPaused | exporting | previewing | catchingUp)) != 0;
+    state.structSize=sizeof(state);
+    if(!api->getState(&state) || state.structSize!=sizeof(state) || state.apiVersion!=1)return false;
+    return (state.flags & (PLAYBACK_STATE_REPLAY_ACTIVE | PLAYBACK_STATE_REPLAY_PAUSED |
+                           PLAYBACK_STATE_EXPORTING | PLAYBACK_STATE_PREVIEWING | PLAYBACK_STATE_CATCHING_UP))!=0;
 }
 
 // Actor zero queries modal input independently of the player's combat mode.

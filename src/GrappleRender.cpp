@@ -1,5 +1,7 @@
 #include "GrappleAdapter.h"
 #include "Interop.h"
+#include "CableReplay.h"
+#include "third_party/playback/abi.h"
 #include "GrappleMesh.h"
 #include "GrappleCamera.h"
 #include "ZiplineAdapter.h"
@@ -137,16 +139,105 @@ bool submit(BaseActorRenderContext& ctx,Point eye,char const* path,std::span<Rop
     return true;
 }
 
-struct ZipFrame {
+struct ZipFrame : replay::Lines {
     std::uint64_t actor{};
-    int dimension{};
     uintptr_t level{};
-    std::vector<zipline::Mesh> lines;
 };
 std::atomic<std::shared_ptr<ZipFrame const>> zipFrame;
 std::atomic_uint64_t zipDraws{},zipFailures{};
 
-void draw(BaseActorRenderContext& ctx,Snapshot const* grappleFrame,ZipFrame const* cables) {
+std::atomic<std::shared_ptr<replay::Lines const>> recordedLines;
+std::atomic<std::shared_ptr<replay::Swing const>> recordedSwing;
+std::atomic_uint64_t replayWrites{},replayReads{},replayDraws{},replayErrors{};
+void resetLines(void*) noexcept {recordedLines.store(nullptr);}
+void resetSwing(void*) noexcept {recordedSwing.store(nullptr);}
+template<class Frame,auto Decode,auto& sink>
+void receive(void*, PlaybackRecord const* record) noexcept {
+    try {
+        if(record && record->structSize>=sizeof(*record) && record->channelVersion==1 &&
+           record->size<=replay::limit && (!record->size || record->data)){
+            ++replayReads;
+            if(!record->size){sink.store(nullptr);return;}
+            auto value=Decode({record->data,record->size});
+            if(value){sink.store(std::make_shared<Frame>(std::move(*value)));return;}
+        }
+    }catch(...){}
+    ++replayErrors;
+    sink.store(nullptr);
+}
+struct Track {
+    char const* name;
+    PlaybackRecordFn receive;
+    PlaybackResetFn clear;
+    uint32_t id{};
+    bool sent{};
+    replay::Bytes previous;
+    void connect(PlaybackApiV1 const& api){
+        if(id)return;
+        PlaybackChannelDesc desc{sizeof(desc),PLAYBACK_CHANNEL_STATE,1,0,name,nullptr,receive,clear};
+        id=api.registerChannel(&desc);
+    }
+    void publish(PlaybackApiV1 const& api,replay::Bytes bytes){
+        if(!id || (sent && previous==bytes))return;
+        if(!api.writeRecord(id,0,bytes.empty()?nullptr:bytes.data(),uint32_t(bytes.size()))){
+            ++replayErrors;
+            return;
+        }
+        ++replayWrites;
+        previous=std::move(bytes);
+        sent=true;
+    }
+    void stop(PlaybackApiV1 const& api){
+        if(id)api.unregisterChannel(id);
+        id=0;
+        sent=false;
+        clear(nullptr);
+    }
+};
+Track zipTrack{"fabs.parcool.ziplines",receive<replay::Lines,replay::readLines,recordedLines>,resetLines};
+Track castTrack{"fabs.parcool.grapple",receive<replay::Swing,replay::readSwing,recordedSwing>,resetSwing};
+static_assert(replay::limit==PLAYBACK_MOD_DATA_MAX_RECORD_SIZE);
+void sample(PlaybackApiV1 const& api,void* user) {
+    castTrack.connect(api);
+    zipTrack.connect(api);
+    PlaybackState state{};
+    state.structSize=sizeof(state);
+    static int64_t last=-1;
+    static std::weak_ptr<ZipFrame const> previous;
+    if(!api.getState(&state) || !(state.flags&PLAYBACK_STATE_RECORDING) ||
+       (state.flags&PLAYBACK_STATE_RECORDING_PAUSED) || state.currentTick<last){
+        zipTrack.sent=castTrack.sent=false;
+        previous.reset();
+        last=-1;
+        if(!(state.flags&PLAYBACK_STATE_RECORDING) || (state.flags&PLAYBACK_STATE_RECORDING_PAUSED))return;
+    }
+    last=state.currentTick;
+    auto& p=*static_cast<LocalPlayer*>(user);
+    auto level=reinterpret_cast<uintptr_t>(&p.getLevel());
+    auto lines=zipFrame.load();
+    if(lines && (lines->level!=level || lines->dimension!=int(p.getDimensionId())))lines.reset();
+    if(!zipTrack.sent || previous.lock()!=lines || (!lines && !zipTrack.previous.empty())){
+        zipTrack.publish(api,lines?replay::encode(*lines):replay::Bytes{});
+        previous=lines;
+    }
+    auto f=active.load();
+    if(!f || !f->cast || f->level!=level || f->dimension!=int(p.getDimensionId())){
+        castTrack.publish(api,{});
+        return;
+    }
+    replay::Swing swing{f->dimension,f->hand,f->tip};
+    RopePath path;
+    for(int i=0;i<2;++i){
+        auto feet=i?f->feet:f->oldFeet;
+        auto point=shoulderOrigin(feet,obstacle::horizontal(p.getInterpolatedBodyRot(float(i)),1.));
+        path.sample(f->state,point,float(i),settings::current().ropeSag,f->motion.offset);
+        (i?swing.b:swing.a).swap(path.points);
+    }
+    castTrack.publish(api,replay::encode(swing));
+}
+
+void draw(BaseActorRenderContext& ctx,Snapshot const* grappleFrame,replay::Lines const* cables,
+          replay::Swing const* swing=nullptr) {
     if(!ctx.mImpl || !ctx.mIsOnScreen || ctx.mIsRenderingOnMap ||
        ctx.mImpl->mOffscreenCaptureDescription->index()!=0)return;
     auto& client=ctx.mClientInstance;
@@ -159,11 +250,28 @@ void draw(BaseActorRenderContext& ctx,Snapshot const* grappleFrame,ZipFrame cons
     if(screen.isDrawingUI || screen.tessellator.mTessellating ||
        stack.stack->empty() || *stack.top()._m!=glm::mat4(1.f))return;
     auto eye=unpack(ctx.mImpl->mCameraPosition.get());
-    if(cables && actor==cables->actor && dim==cables->dimension) {
+    if(cables && dim==cables->dimension) {
         for(auto const& line:cables->lines) {
             if(submit(ctx,eye,"textures/parcool/misc/zipline",line.vertices,line.color))++zipDraws;
             else ++zipFailures;
         }
+    }
+    if(swing && dim==swing->dimension) {
+        thread_local std::vector<Point> points;
+        thread_local RopeMesh replayMesh;
+        Lens lens{eye,unit(unpack(screen.camera.mForward.get()))};
+        float alpha=std::clamp(float(ctx.mFrameAlpha),0.f,1.f);
+        interop::withPlayback([](PlaybackApiV1 const& api,void* v){
+            PlaybackState s{};
+            s.structSize=sizeof(s);
+            if(api.getState(&s) && (s.flags&PLAYBACK_STATE_HAS_TICK_ALPHA) &&
+               s.tickAlpha>=0 && s.tickAlpha<=1)*static_cast<float*>(v)=s.tickAlpha;
+        },&alpha);
+        replay::interpolate(*swing,std::isfinite(alpha)?alpha:0.f,points);
+        replayMesh.first={};
+        replayMesh.build(points,swing->hand,swing->tip,&lens);
+        if(!submit(ctx,eye,"textures/parcool/misc/grapple_rope",replayMesh.cable) ||
+           !submit(ctx,eye,"textures/parcool/item/grappling_hook_model",replayMesh.tip))++replayErrors;
     }
     if(!grappleFrame || actor!=grappleFrame->actor || dim!=grappleFrame->dimension)return;
     auto const& f=*grappleFrame;
@@ -211,10 +319,26 @@ LL_TYPE_INSTANCE_HOOK(CablePass,ll::memory::HookPriority::Low,LevelRendererPlaye
     auto level=reinterpret_cast<uintptr_t>(&mLevel);
     if(f && f->level!=level)f.reset();
     if(lines && lines->level!=level)lines.reset();
-    if((!f && !lines) || interop::replaying())return;
+    auto recorded=recordedLines.load();
+    auto swing=recordedSwing.load();
+    if(!f && !lines && !recorded && !swing)return;
+    if(interop::replaying()){
+        if(!recorded && !swing)return;
+        try{draw(ctx,nullptr,recorded.get(),swing.get());++replayDraws;}catch(...){++replayErrors;}
+        return;
+    }
+    if(lines){
+        auto* p=ctx.mClientInstance.getLocalPlayer();
+        if(!p || !p->hasRuntimeID() || lines->actor!=uint64_t(p->getRuntimeID().rawID))lines.reset();
+    }
     try {draw(ctx,f.get(),lines.get());}catch(...){++failed;if(lines)++zipFailures;}
 }
 } // namespace
+
+void replayTick(LocalPlayer& p) noexcept {
+    try{if(p.mLevel && p.hasRuntimeID())interop::withPlayback(sample,&p);}
+    catch(...){++replayErrors;}
+}
 
 // Keep block lookups off the render thread. A stationary, unchanged line
 // only needs occasional lighting refreshes as the time of day changes.
@@ -332,6 +456,12 @@ bool stopRenderer() noexcept {
     clearCable();
     clearCamera();
     try {
+        interop::withPlayback([](PlaybackApiV1 const& api,void*){
+            zipTrack.stop(api);
+            castTrack.stop(api);
+        },nullptr);
+        ll::mod::NativeMod::current()->getLogger().info("Replay cables writes {}, reads {}, passes {}, errors {}",
+            replayWrites.load(),replayReads.load(),replayDraws.load(),replayErrors.load());
         if(bankInstalled && GrappleBank::unhook())bankInstalled=false;
         if(fovInstalled && GrappleFov::unhook())fovInstalled=false;
         if(cableInstalled && CablePass::unhook())cableInstalled=false;

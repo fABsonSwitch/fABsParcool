@@ -778,6 +778,7 @@ void local(LocalPlayer& p) {
 LL_TYPE_INSTANCE_HOOK(PlayerTick,ll::memory::HookPriority::Normal,LocalPlayer,&LocalPlayer::$normalTick,void){
     origin();
     local(*this);
+    if(active)hook::replayTick(*this);
 }
 LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&ServerPlayer::$normalTick,void){
     origin();

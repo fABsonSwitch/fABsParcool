@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+struct PlaybackApiV1;
 #include "../include/EpicParcoolDodge.h"
 
 namespace parcool::interop {
@@ -11,6 +12,7 @@ void publish(std::uint64_t actor, bool running, bool fastSwimming, float stamina
 void reset() noexcept;
 
 // Live speed gates. Call outside game-state locks. Ordinary combat alone is allowed.
+void withPlayback(void (*visit)(PlaybackApiV1 const&,void*),void* user);
 [[nodiscard]] bool replaying() noexcept;
 [[nodiscard]] bool blocked(std::uint64_t actor, bool playbackActive = replaying()) noexcept;
 [[nodiscard]] bool epicCombat() noexcept;
