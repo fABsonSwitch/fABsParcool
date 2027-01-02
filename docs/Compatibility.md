@@ -20,7 +20,9 @@ ParCool stores full paths and acquires a fresh loader reference for each probe. 
 
 With ParCool v0.9.7 on Bedrock 1.26.60.05 and LeviLamina 26.60.14, a separate V1 provider blocked the skill menu and cancelled an attached grappling hook. After the provider withdrew, the menu opened and a new cast attached to the same target. The state reader continued to report equipment changes during the veto. Removing the gloves with boots equipped lowered maximum stamina from 2,800 to 2,400. Leaving the world cleared the local snapshot.
 
-The same session included Epic Fight, Skill Trees and Physics Pro v1.0.3, plus Punchy! and Punchy! Moves v0.2.0-beta.6. This check covered local play. TaCZ compatibility has yet to be tested.
+The same session included Epic Fight, Skill Trees and Physics Pro v1.0.3, plus Punchy! and Punchy! Moves v0.2.0-beta.6. This check covered local play.
+
+In a second local run, [Punchy! Moves beta 7](https://github.com/fABsonSwitch/fABsPunchyMoves/releases/tag/v0.2.0-beta.7) let TaCZ 1.2.0-beta.3 animate a Glock 17 while firing. The ParCool menu opened with the pistol equipped. Switching to the grappling hook, iron sword and back to the pistol worked. Switching directly after a sword attack could leave the support hand off the pistol. Selecting an empty slot first restored the grip. The prone pose could twist sideways. Both visual issues also appeared with Moves removed. Other guns and multiplayer still need testing.
 
 ## Sharing third-person animation
 
