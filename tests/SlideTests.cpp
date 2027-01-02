@@ -153,6 +153,14 @@ int main() {
     CHECK(path.pathRise(149.f)==path.dy);
     path.path=false;
     CHECK(path.pathRise(146.947f)==path.dy);
+    // A powered line may cover nearly a block per tick. An extra host tick
+    // must not pin the rider to the previous point before the next sample.
+    TravelStep ride{609.5f,146.5222f,-3516.1851f,0.f,.944f,false,false,-.002f,true};
+    CHECK(TravelStep::applyGrip(true,true,ride.consumed));
+    CHECK(ride.take(609.5f,146.5222f,-3516.1851f) && ride.path);
+    CHECK(!TravelStep::applyGrip(true,true,ride.consumed));
+    CHECK(!TravelStep::applyGrip(true,false,false));
+    CHECK(TravelStep::applyGrip(false,false,false));
     TravelStep cast{613.7f,145.975f,-3521.9805f,-.15f,0.f,false,true,.3f};
     CHECK(!cast.take(613.7f,146.275f,-3521.9805f));
     CHECK(cast.take(613.7f,145.975f,-3521.9805f) && cast.launch && cast.dy==.3f);

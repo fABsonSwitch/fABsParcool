@@ -696,7 +696,10 @@ void local(LocalPlayer& p) {
         bool const launch=(leap.started || castLaunch) && impulse.active && !host.hookMotion && !gripOwns;
         if(impulse.active)impulse.apply(p);
         bool const vaultStep=pathOwns && vault.doing && !vault.yielded && !gripOwns && !host.hookMotion;
-        crawl::ownStep(p,false,wholeStep || launch,launch,groundStep || launch || vaultStep,vaultStep);
+        // A cable has a moving target. Deliver all three axes to travel when
+        // the integrated host is at the same starting point as prediction.
+        bool const pathStep=vaultStep || host.zipline;
+        crawl::ownStep(p,false,wholeStep || launch,launch,groundStep || launch || pathStep,pathStep);
         host.vaultTarget={};
         if(vaultStep){
             host.vaultTarget.path=true;
@@ -761,7 +764,12 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         fall::host(*this,control);
         dodge::host(*this,control);
         cover::host(*this);
-        if(control && host.ledgePoint && !ledge::move(*this,*host.ledgePoint,host.zipline) && host.zipline){
+        // Two host ticks can run before the next local sample. Holding a
+        // static grip is correct, but replaying a cable point zeroes speed
+        // and pulls the rider back on the next prediction correction.
+        bool const travelled=crawl::finishHostStep();
+        bool const moveGrip=TravelStep::applyGrip(host.zipline,host.wholeStep,travelled);
+        if(control && host.ledgePoint && moveGrip && !ledge::move(*this,*host.ledgePoint,host.zipline) && host.zipline){
             rider.stop(true);
             host.ledgePoint.reset();
             host.zipline=host.powered=false;
@@ -794,7 +802,7 @@ LL_TYPE_INSTANCE_HOOK(HostTick,ll::memory::HookPriority::Normal,ServerPlayer,&Se
         bool wholeStep=std::exchange(host.wholeStep,false);
         // A host already at the start of the requested step can apply it
         // inside travel. Replaying it here would extend the action by one.
-        if(crawl::finishHostStep() && wholeStep) {
+        if(travelled && wholeStep) {
             step={};
             wholeStep=false;
             host.nextSlide.reset();

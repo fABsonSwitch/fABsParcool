@@ -10,6 +10,12 @@ struct TravelStep {
     float dy{};
     bool path{};
 
+    // Keep holding a fixed ledge across host ticks. Each moving cable
+    // point belongs to just one tick, including any early travel.
+    static constexpr bool applyGrip(bool cable, bool fresh, bool travelled) noexcept {
+        return !cable || (fresh && !travelled);
+    }
+
     // A vault is defined by absolute move points. Subtract only a small
     // prediction error. A teleport or a knockback cancels the correction.
     constexpr float pathRise(float here) const noexcept {
