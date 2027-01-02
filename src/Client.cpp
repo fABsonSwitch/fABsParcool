@@ -717,6 +717,9 @@ void local(LocalPlayer& p) {
         host.bonus=motion.speedBonus();
         state=motion;
     }
+    // Epic ParCool maps only flips. Stride leaves the combat gait alone.
+    if(jumps.trick==TrickJump::Type::Forward || jumps.trick==TrickJump::Type::Back)
+        interop::combatFlip(id,int(p.getDimensionId()),combat,jumps.trick==TrickJump::Type::Back);
     if(cableDust){
         auto asVec=[](zipline::Point const& a){return ::Vec3{float(a[0]),float(a[1]),float(a[2])};};
         p.getLevel().addParticle(::ParticleType::RedDust,asVec(cableDust->position),

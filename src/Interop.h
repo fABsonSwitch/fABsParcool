@@ -23,5 +23,6 @@ struct CombatFrame {
 };
 std::uint32_t dodgeExchange(std::uint32_t operation, EpicParcoolDodgeV1 const* data) noexcept;
 [[nodiscard]] CombatFrame combatFrame(std::uint64_t actor, std::int32_t dimension) noexcept;
+void combatFlip(std::uint64_t actor, std::int32_t dimension, CombatFrame const& frame, bool backward) noexcept;
 
 } // namespace parcool::interop

@@ -51,9 +51,17 @@ __declspec(dllexport) void testMode(uint32_t value) { mode = value; }
 uint32_t fABsParcool_VetoV1(uint64_t actor) { return actor == 707 ? 1 : 0; }
 __declspec(dllexport) int EpicFight_InCombatV1() { return mode == 1 || (mode >= 10 && mode <= 20); }
 #ifndef PARCOOL_LEGACY_DLL
+static uint32_t flips{};
+__declspec(dllexport) uint32_t EpicFight_ParcoolFlipV1(uint64_t actor,int32_t dim,uint32_t gen,uint32_t direction) {
+    if(actor!=707 || dim!=-1 || gen!=7 || direction<1 || direction>2)return 0;
+    flips=flips*10+direction;
+    return 1;
+}
+__declspec(dllexport) uint32_t ReadFlips(){return flips;}
 __declspec(dllexport) uint32_t EpicFight_ParcoolV1(uint64_t actor,int32_t dim,EpicFightParcoolStateV1* out) {
     if(!out || out->structSize != sizeof(*out) || actor != 707 || dim != -1 || mode == 1)return 0;
     out->actor=mode==12?404:actor;
+    out->generation=7;
     out->dimension=mode==13?0:dim;
     out->apiVersion=mode==14?2:1;
     out->combat=mode==15?0:1;
@@ -143,6 +151,14 @@ void fixtureTests(ParcoolApiV1 const& api) {
         setMode(11);
         auto inactive=combatFrame(707,-1);
         CHECK(inactive.battle && !inactive.movementLocked && inactive.inaction);
+        auto flips=std::bit_cast<uint32_t (*)()>(GetProcAddress(epic,"ReadFlips"));
+        CHECK(flips);
+        combatFlip(707,-1,lock,false);
+        combatFlip(707,-1,{},true);
+        CHECK(flips()==0);
+        combatFlip(707,-1,inactive,false);
+        combatFlip(707,-1,inactive,true);
+        CHECK(flips()==12);
         for(uint32_t invalid=12;invalid<=19;++invalid){
             setMode(invalid);
             CHECK(fallback(combatFrame(707,-1)));

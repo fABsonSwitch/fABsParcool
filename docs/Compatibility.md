@@ -40,6 +40,8 @@ The query uses the current actor and dimension once per eligible local tick, bef
 
 Epic Fight builds with `EpicFight_ParcoolDodgeV1` can accept a separate ParCool Dodge in a locally hosted world. An equipped Epic Fight dodge takes precedence on a shared key. The host checks the player, world, binding and stamina again before accepting. Survival pays the base Roll cost from Epic Fight once. Creative skips payment. ParCool waits for acceptance before moving and never charges its own meter for that action. Older versions retain Epic Fight's ordinary combat controls.
 
+In combat, Trick Jump can request a forward or backward flip through `EpicFight_ParcoolFlipV1`. Both mods need the new interface. Epic Fight 1.0.3 and ParCool 0.9.0 predate it. Epic Fight plays the Phantom Ascent animation without granting another jump, reducing fall damage or charging stamina. Stride jumps keep the combat pose. A movement lock cancels the request.
+
 The optional rolls use Epic Fight 21.18.0 and Epic ParCool 21.1.0. Build the Epic Fight exportSword tool with support for `--parcool-rolls`, then run `python tools/convert_epic_rolls.py <epic-tools> <exportSword.exe> <epic-fight.jar> <epic-parcool.jar> build/pose/rolls.animation.json` before packaging. The client ZIP contains the converted tracks. Neither JAR is required at runtime.
 
 * Epic Fight's optional `EpicFight_InCombatV1` reports combat mode. Combat alone does not veto speed. When available, `EpicFight_CameraV1(0,0)` mask 2 identifies modal controls and `EpicFight_EmoteV1(actor)` identifies an active gesture. Both withhold speed. Camera pivot ownership alone leaves movement available. The probes neither spend Epic Fight stamina nor reserve its skills.

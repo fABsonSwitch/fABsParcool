@@ -175,6 +175,13 @@ CombatFrame combatFrame(uint64_t actor, int32_t dimension) noexcept {
             frame.generation, frame.dodgeKey};
 }
 
+void combatFlip(uint64_t actor, int32_t dimension, CombatFrame const& frame, bool backward) noexcept {
+    if (!actor || !frame.battle || frame.movementLocked) return;
+    Module epic(L"fABsEpicFight.dll");
+    auto send = epic.find<EpicFightParcoolFlipFnV1>("EpicFight_ParcoolFlipV1");
+    if (send) send(actor, dimension, frame.generation, backward ? 2u : 1u);
+}
+
 std::uint32_t dodgeExchange(std::uint32_t op, EpicParcoolDodgeV1 const* data) noexcept {
     Module epic(L"fABsEpicFight.dll");
     auto send = epic.find<EpicParcoolDodgeFnV1>("EpicFight_ParcoolDodgeV1");
