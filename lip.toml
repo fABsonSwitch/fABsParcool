@@ -1,10 +1,10 @@
 format = 4
 id = "github.com/fABsonSwitch/fABsParcool"
-version = "0.9.7"
+version = "0.9.8"
 
 [info]
 name = "fABs’ ParCool"
-description = "Parkour movement for the Minecraft Bedrock Windows client."
+description = "Parkour movement for Minecraft Bedrock on Windows, with a separate dedicated server build."
 tags = ["gameplay"]
 logo = "https://raw.githubusercontent.com/fABsonSwitch/fABsParcool/v{{version}}/fABsParcool.jpg"
 
@@ -19,4 +19,17 @@ preserve = ["mods/fABsParcool/config/parcool.json"]
 [[variants."".assets]]
 type = "zip"
 urls = ["https://{{id}}/releases/download/v{{version}}/fABsParcool-{{version}}-client.zip"]
+place = [{ src = "fABsParcool/", dest = "mods/fABsParcool/" }]
+
+[[variants.""]]
+side = "server"
+platform = "win-x64"
+preserve = ["mods/fABsParcool/config/server.json"]
+
+[variants."".deps]
+"github.com/LiteLDev/LeviLamina" = "26.60.14"
+
+[[variants."".assets]]
+type = "zip"
+urls = ["https://{{id}}/releases/download/v{{version}}/fABsParcool-{{version}}-server.zip"]
 place = [{ src = "fABsParcool/", dest = "mods/fABsParcool/" }]

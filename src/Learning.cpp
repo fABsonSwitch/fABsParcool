@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <utility>
 
 namespace parcool::learning {
 namespace {
@@ -26,9 +27,12 @@ auto const tags = [] {
     return result;
 }();
 
+// True while a dedicated server owns the skill tree.
+bool mirrored = false;
+
 bool learningEnabled() noexcept {
     auto const config = settings::current();
-    return config.enabled && config.skillTree;
+    return config.enabled && (config.skillTree || mirrored);
 }
 
 struct ActorKey {
@@ -64,6 +68,8 @@ int level(ServerPlayer& player) {
     auto const result = static_cast<int>(value);
     return static_cast<float>(result) == value ? result : -1;
 }
+
+} // namespace
 
 Progress read(ServerPlayer& player, std::uint32_t registered) {
     Progress result;
@@ -108,8 +114,6 @@ void purchase(ServerPlayer& player, Skill skill, int before) {
         warn("ParCool rolled back a failed skill purchase.");
     }
 }
-} // namespace
-
 bool start(std::filesystem::path const&) noexcept {
     // Unlocks belong in world player data, never in the global mod config.
     std::lock_guard lock(guard);
@@ -133,12 +137,35 @@ void reset() noexcept {
     snapshot                   = {};
     snapshot.registered        = registered;
     owner                      = {};
+    mirrored                   = false;
     ++session;
+}
+
+bool enabled() noexcept {
+    std::lock_guard lock(guard);
+    return learningEnabled();
 }
 
 Progress progress() noexcept {
     std::lock_guard lock(guard);
     return snapshot;
+}
+
+void mirror(Progress const& remote) noexcept {
+    std::lock_guard lock(guard);
+    auto const registered = snapshot.registered;
+    bool const waiting    = snapshot.pending;
+    mirrored              = true;
+    snapshot              = remote;
+    snapshot.registered &= registered;
+    snapshot.pending = waiting;
+}
+
+Skill takeRequest() noexcept {
+    std::lock_guard lock(guard);
+    if (!mirrored || !snapshot.pending) return Skill::None;
+    snapshot.pending = false;
+    return std::exchange(pendingSkill, Skill::None);
 }
 
 bool request(bool swim) noexcept { return request(swim ? Skill::Swim : Skill::Run); }

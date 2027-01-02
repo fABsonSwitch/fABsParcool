@@ -115,6 +115,16 @@ void reset() noexcept {
     session = {};
 }
 
+void confirm(std::uint64_t playerId, Breakfall::Landing const& landing) noexcept {
+    std::lock_guard lock(guard);
+    if (playerId && session.owner == playerId && session.permitted) session.pending = landing;
+}
+
+bool permitted() noexcept {
+    std::lock_guard lock(guard);
+    return session.permitted;
+}
+
 void host(ServerPlayer& player, bool control) noexcept {
     try {
         if (!player.hasRuntimeID() || !player.mIsHostingPlayer) return;

@@ -35,6 +35,16 @@ int main(){
     std::vector<replay::Point> line;
     replay::interpolate(*swing,.5f,line);
     assert(line.size()==3 && line.front()==replay::Point({2,3,4}));
+    // First person moves only the near end to the hand. Other cameras keep it.
+    auto before=line;
+    assert(!replay::holdInView(line,{2,3,8},{2.3,2.8,4}) && line==before);
+    replay::Point eye{2,3.2,4},hand{2.3,2.8,4.5};
+    assert(replay::holdInView(line,eye,hand));
+    assert(grapple::length(grapple::sub(line.front(),hand))<1.e-12 && line.back()==before.back());
+    auto middle=grapple::sub(line[1],before[1]),shift=grapple::sub(hand,before[0]);
+    assert(grapple::length(grapple::sub(middle,grapple::scale(shift,.5)))<1.e-12);
+    std::vector<replay::Point> tiny{{2,3,4}};
+    assert(!replay::holdInView(tiny,eye,hand));
     for(size_t i=0;i<raw.size();++i)assert(!replay::readSwing(replay::View(raw).first(i)));
     s.b[0][1]=std::numeric_limits<double>::quiet_NaN();
     assert(!replay::readSwing(replay::encode(s)));

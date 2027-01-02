@@ -150,6 +150,17 @@ void reset() noexcept;
 bool                   request(bool swim) noexcept;
 bool                   request(Skill skill) noexcept;
 
+// A dedicated server owns progress there. Mirror its answer for the menu and
+// hand a requested purchase to the connection instead of a local host.
+void  mirror(Progress const& remote) noexcept;
+Skill takeRequest() noexcept;
+// Whether skills are bought, by the settings or by the server.
+[[nodiscard]] bool enabled() noexcept;
+
+// Saved tags and XP of one player, on the thread that owns the world.
+[[nodiscard]] Progress read(ServerPlayer& player, std::uint32_t registered);
+void                   purchase(ServerPlayer& player, Skill skill, int before);
+
 // Called for the selected local host on the server simulation thread.
 void tick(ServerPlayer& player) noexcept;
 

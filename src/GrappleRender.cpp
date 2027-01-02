@@ -277,8 +277,10 @@ void draw(BaseActorRenderContext& ctx,Snapshot const* grappleFrame,replay::Lines
                s.tickAlpha>=0 && s.tickAlpha<=1)*static_cast<float*>(v)=s.tickAlpha;
         },&alpha);
         replay::interpolate(*swing,std::isfinite(alpha)?alpha:0.f,points);
+        bool held=replay::holdInView(points,eye,handOrigin(eye,unit(unpack(screen.camera.mForward.get())),
+                                                         unit(unpack(screen.camera.mUp.get()))));
         replayMesh.first={};
-        replayMesh.build(points,swing->hand,swing->tip,&lens);
+        replayMesh.build(points,swing->hand,swing->tip,held?nullptr:&lens);
         if(!submit(ctx,eye,"textures/parcool/misc/grapple_rope",replayMesh.cable) ||
            !submit(ctx,eye,"textures/parcool/item/grappling_hook_model",replayMesh.tip))++replayErrors;
     }

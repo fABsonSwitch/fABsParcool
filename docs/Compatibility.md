@@ -24,6 +24,12 @@ The same session included Epic Fight, Skill Trees and Physics Pro v1.0.3, plus P
 
 In a second local run, [Punchy! Moves beta 7](https://github.com/fABsonSwitch/fABsPunchyMoves/releases/tag/v0.2.0-beta.7) let TaCZ 1.2.0-beta.3 animate a Glock 17 while firing. The ParCool menu opened with the pistol equipped. Switching to the grappling hook, iron sword and back to the pistol worked. Switching directly after a sword attack could leave the support hand off the pistol. Selecting an empty slot first restored the grip. The prone pose could twist sideways. Both visual issues also appeared with Moves removed. Other guns and multiplayer still need testing.
 
+## Dedicated server
+
+The server build is a separate DLL for Windows Bedrock Dedicated Server with LeviLamina 26.60.14. It checks the movement, skills, ziplines and grappling hook of players who run the client. Install the same version on both sides. Server owners set `enabled`, `skillTree`, `damageWithoutGlove` and single actions in `config/server.json`.
+
+Hide In Block needs a local host and stays off. Other players do not receive parkour poses. The V1 state reader and veto interfaces belong to the client build. Epic Fight's combat Dodge still needs a locally hosted world.
+
 ## Sharing third-person animation
 
 The standalone renderer requires a local animation cache. Run `python -B tools/convert_pose.py <jar>` with the supplied ParCool 4.0.2.0 JAR before building. The converter verifies the archive hash and writes `build/pose/PoseData.h`. Keep this generated file private. The standalone adapter draws the primary local player on recognized 17-, 22- and 26-bone player models. It skips first-person and UI draws, remote players and replay.

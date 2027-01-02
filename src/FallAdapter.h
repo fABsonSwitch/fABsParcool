@@ -12,6 +12,10 @@ bool start() noexcept;
 bool stop() noexcept;
 void reset() noexcept;
 
+// A dedicated server confirms its own landings. It asks for the key state.
+void               confirm(std::uint64_t playerId, Breakfall::Landing const& landing) noexcept;
+[[nodiscard]] bool permitted() noexcept;
+
 // Submit only the local player selected by the movement simulation.
 void                            host(ServerPlayer& player, bool control) noexcept;
 [[nodiscard]] Breakfall::Effect local(

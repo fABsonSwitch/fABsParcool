@@ -15,5 +15,8 @@ bool start();
 bool stop();
 void reset();
 void hostTick(ServerPlayer& player,bool enabled);
-void clientTick(LocalPlayer& player);
+void clientTick(LocalPlayer& player,bool remoteUse=false);
+// Cables and sounds sent by a dedicated server.
+void remote(std::uint64_t actor,int dimension,Connections graph);
+void remoteSound(bool placed);
 }

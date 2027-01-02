@@ -1,6 +1,9 @@
 /.xmake/
 /build/
 /bin/
+/server/bin/
+/server/build/
+/server/.xmake/
 /.vs/
 /.idea/
 /config/

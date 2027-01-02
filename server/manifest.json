@@ -1,0 +1,9 @@
+{
+    "name": "${modName}",
+    "entry": "${modFile}",
+    "version": "${modVersion}",
+    "type": "native",
+    "platform": "${modPlatform}",
+    "author": "fABsonSwitch",
+    "description": "Lets ParCool players use their moves on a Windows Bedrock Dedicated Server."
+}

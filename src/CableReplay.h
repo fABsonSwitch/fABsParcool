@@ -124,4 +124,14 @@ inline void interpolate(Swing const& s,float alpha,std::vector<Point>& result) {
         result[i]=grapple::add(a,grapple::scale(grapple::sub(b,a),alpha));
     }
 }
+
+// Recordings start the rope at the shoulder. Seen through the caster's own
+// eyes it starts at the held hook, as in live play, and still ends at the grip.
+inline bool holdInView(std::vector<Point>& path,Point eye,Point hand) {
+    if(path.size()<2 || !(grapple::length(grapple::sub(path.front(),eye))<1.))return false;
+    auto shift=grapple::sub(hand,path.front());
+    for(std::size_t i=0;i<path.size();++i)
+        path[i]=grapple::add(path[i],grapple::scale(shift,1.-double(i)/double(path.size()-1)));
+    return true;
+}
 }

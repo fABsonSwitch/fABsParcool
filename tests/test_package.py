@@ -21,7 +21,8 @@ class ClientPackage(unittest.TestCase):
         folder = TemporaryDirectory(dir=work)
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
-        for name in ("xmake.lua", "manifest.json", "lip.toml", client.LOGO):
+        (self.root/"server").mkdir()
+        for name in ("xmake.lua", "manifest.json", "lip.toml", client.LOGO, "server/xmake.lua", "server/manifest.json"):
             shutil.copyfile(ROOT / name, self.root / name)
 
     def test_identity(self):
@@ -32,11 +33,38 @@ class ClientPackage(unittest.TestCase):
         self.assertEqual(manifest["version"], version)
         self.assertEqual(manifest["modmenu"]["icon"], "fABsParcool.jpg")
 
+    def test_server_identity(self):
+        version, filename, manifest, _ = client.metadata(self.root, "server")
+        self.assertEqual(filename, f"fABsParcool-{version}-server.zip")
+        self.assertEqual((manifest["entry"], manifest["platform"], manifest["version"]),
+                         ("fABsParcool.dll", "server", version))
+        self.assertNotIn("modmenu", manifest)
+
+    def test_reject_server_version_drift(self):
+        path = self.root / "server/xmake.lua"
+        version = client.metadata(self.root)[0]
+        path.write_text(path.read_text("utf-8").replace(version,"0.0.0"),"utf-8")
+        with self.assertRaisesRegex(ValueError,"xmake version"):
+            client.metadata(self.root)
+
+    @unittest.skipUnless(os.environ.get("PARCOOL_TEST_SERVER_ZIP"), "provide the compiled server ZIP for release checks")
+    def test_staged_server(self):
+        path = Path(os.environ["PARCOOL_TEST_SERVER_ZIP"])
+        client.verify(path, self.root, "server")
+        with self.assertRaises(ValueError):
+            client.verify_bytes(path.read_bytes(), self.root)
+        with ZipFile(path) as archive, ZipFile(os.environ["PARCOOL_TEST_ZIP"]) as other:
+            for name in client.CONTENTS:
+                data = archive.read(client.NAME+"/"+name)
+                self.assertEqual(data, (ROOT / "server/bin" / client.NAME / name).read_bytes())
+                if name not in ("manifest.json", client.DLL):
+                    self.assertEqual(data, other.read(client.NAME+"/"+name))
+
     def test_reject_launcher_drift(self):
         path = self.root / "lip.toml"
         original = path.read_text("utf-8")
         for old,new in (('side = "client"', 'side = "server"'), ('win-x64', 'win-arm64'),
-                        ('26.60.14', '26.60.13'), ('client.zip', 'server.zip'),
+                        ('26.60.14', '26.60.13'), ('client.zip', 'server.zip'), ('server.zip', 'client.zip'), ('config/server.json', 'config/'),
                         ('dest = "mods/', 'dest = "mods/fABsParcool/'),
                         ('config/parcool.json', 'config/'), ('fABsParcool.jpg', 'icon.png')):
             with self.subTest(old=old):

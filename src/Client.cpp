@@ -70,6 +70,7 @@
 #include "mc/world/level/BlockSource.h"
 #include "mc/world/level/block/Block.h"
 #include "mc/world/effect/MobEffectInstance.h"
+#include "Relay.h"
 #include <Windows.h>
 #include <algorithm>
 #include <atomic>
@@ -184,7 +185,25 @@ void clear() {
     }
     interop::reset();
     learning::reset();
+    relay::reset();
     hud::reset();
+}
+// Apply the server's choices on top of the player's own settings. Hiding
+// inside blocks needs host changes that a server does not make.
+void remoteRules(settings::Config& c,relay::Rules const& r){
+    using learning::Skill;
+    c.enabled=c.enabled && r.enabled;
+    c.skillTree=r.skillTree;
+    c.damageWithoutGlove=r.damageWithoutGlove;
+    c.hideInBlock=false;
+    auto limit=[&](bool& on,Skill s){on=on && (r.allowed&learning::bit(s));};
+    limit(c.fastRun,Skill::Run);limit(c.fastSwim,Skill::Swim);limit(c.crawl,Skill::Crawl);
+    limit(c.chargeJump,Skill::ChargeJump);limit(c.vault,Skill::Vault);limit(c.breakfall,Skill::Breakfall);
+    limit(c.trickJump,Skill::TrickJump);limit(c.longJump,Skill::LongJump);limit(c.dodge,Skill::Dodge);
+    limit(c.dive,Skill::Dive);limit(c.skydive,Skill::Skydive);limit(c.horizontalWallRun,Skill::HorizontalWallRun);
+    limit(c.wallJump,Skill::WallJump);limit(c.wallRun,Skill::WallRun);limit(c.castaway,Skill::Castaway);
+    limit(c.slide,Skill::Slide);limit(c.hangOn,Skill::HangOn);limit(c.climbUp,Skill::ClimbUp);
+    limit(c.poleClimb,Skill::PoleClimb);limit(c.slideDown,Skill::SlideDown);limit(c.hangDown,Skill::HangDown);
 }
 bool ownsKey(int code,int binding,bool down){
     if(!binding)return false;
@@ -287,7 +306,10 @@ void local(LocalPlayer& p) {
     auto cfg=settings::current();
     Id id(p.getRuntimeID().rawID);
     bool const replay=interop::replaying();
-    bool localWorld=bool(ll::service::getServerInstance()) && !replay;
+    // A dedicated server with ParCool stands in for the integrated host.
+    auto const remote=active?relay::poll(p,id):std::nullopt;
+    if(remote)remoteRules(cfg,*remote);
+    bool localWorld=(bool(ll::service::getServerInstance()) || remote) && !replay;
     bool playable=localWorld && cfg.enabled && p.isAlive() && !p.isSpectator();
     bool focused=playable && c.isInGameInputEnabled() && c.getMouseGrabbed() && !hud::visible();
     bool allowed=focused && !interop::blocked(id,replay);
@@ -351,8 +373,10 @@ void local(LocalPlayer& p) {
             zipline::reset();
             resetMotion();
             learning::reset();
+            relay::renew();
         }
-        if(owner)zipline::clientTick(p);
+        if(owner)zipline::clientTick(p,remote && accept);
+        if(remote)host.ready=p.isAlive();
         if(!input.enabled || !host.ready)host.glide={};
         else if(host.glide.client(input.fallFlying)){
             p.stopGliding();
@@ -601,7 +625,7 @@ void local(LocalPlayer& p) {
         }else host.slideStart=false;
         holdingLedge=ledgeState.hanging || barState.doing || descent.doing || cablePoint.has_value();
         crawl::local(p,input,motion,downCrawl,sprint.doing,!inCover && !onLedge && canCrawl &&
-                     !dodgeState.doing && !horizontal.doing && !dive.doing,grip.low);
+                     !dodgeState.doing && !horizontal.doing && !dive.doing,grip.low,bool(remote));
         if(cablePoint){
             if(rider.commitMove(ledge::move(p,*cablePoint,true),input,motion)){
                 host.ledgePoint=cablePoint;
@@ -744,6 +768,28 @@ void local(LocalPlayer& p) {
         host.glide.blocked=input.enabled && (holdingLedge || rope.active || horizontal.doing);
         host.bonus=motion.speedBonus();
         state=motion;
+        if(remote){
+            relay::Action a;
+            a.bonus=host.bonus;
+            auto set=[&](relay::Flag f,bool on){if(on)a.flags|=f;};
+            set(relay::Control,host.control);
+            set(relay::Moving,host.movement.active || host.movement.horizontal || host.ledgePoint ||
+                wholeStep || launch || rope.active || rope.velocity || dive.sky);
+            set(relay::Dodging,dodgeState.protects(false));
+            set(relay::CrawlPose,crawl::held());
+            set(relay::ClearFall,host.clearFall || host.ledgePoint.has_value());
+            set(relay::CanBreakfall,fall::permitted());
+            set(input.forward?relay::RollHeld:relay::TapHeld,downDodge);
+            set(relay::Zipline,host.zipline);
+            set(relay::Powered,host.powered);
+            set(relay::Descending,descent.doing);
+            set(relay::Sky,dive.sky);
+            set(relay::CloseGlider,host.glide.blocked);
+            set(relay::Swimming,motion.swimming);
+            set(relay::Rope,rope.active);
+            a.descentStart=float(descent.beginningY);
+            relay::send(p,a);
+        }
     }
     // Epic ParCool maps only flips. Stride leaves the combat gait alone.
     if(jumps.trick==TrickJump::Type::Forward || jumps.trick==TrickJump::Type::Back)

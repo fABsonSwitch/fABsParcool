@@ -5,9 +5,12 @@
 
 #include "ll/api/event/EventBus.h"
 #include "ll/api/event/entity/ActorHurtEvent.h"
+#include "ll/api/memory/Hook.h"
 #include "mc/client/player/LocalPlayer.h"
 #include "mc/legacy/ActorRuntimeID.h"
 #include "mc/server/ServerPlayer.h"
+#include "mc/world/actor/ActorHurtResult.h"
+#include "mc/world/actor/HurtParameters.h"
 #include "mc/world/level/BlockSource.h"
 #include "mc/world/level/Level.h"
 #include "mc/world/phys/AABB.h"
@@ -15,6 +18,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <mutex>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace parcool::dodge {
@@ -52,24 +57,37 @@ Horizontal clip(LocalPlayer& p, float x, float z) {
     });
 }
 
+// How much stronger a deadly hit was than the one the engine is working on.
+thread_local float deadly = 1.f;
+
+// The window that protects this actor from the source, if there is one.
+std::optional<Window> protection(::Actor& actor, ::ActorDamageSource const& source) {
+    auto const address = reinterpret_cast<std::uintptr_t>(&actor);
+    Window sampled;
+    {
+        std::lock_guard lock(guard);
+        if (!window.active || window.hostAddress != address || window.hostTicks > Dodge::protectedTicks) return {};
+        sampled = window;
+    }
+    auto const cfg = settings::current();
+    if (!cfg.enabled || !cfg.dodge || !actor.hasRuntimeID() || actor.getRuntimeID().rawID != sampled.id ||
+        static_cast<int>(actor.getDimensionId()) != sampled.dimension || actor.getLevel().isClientSide() ||
+        !actor.isAlive() || actor.isSpectator() || !source.isReducedByArmorReduction()) return {};
+    return sampled;
+}
+
 void hurt(ll::event::ActorHurtEvent& e) noexcept {
     try {
         if (e.isCancelled() || !(e.damage() > 0.f)) return;
         auto& actor = e.self();
-        auto const address = reinterpret_cast<std::uintptr_t>(&actor);
-        Window sampled;
-        {
-            std::lock_guard lock(guard);
-            if (!window.active || window.hostAddress != address || window.hostTicks > Dodge::protectedTicks) return;
-            sampled = window;
-        }
-        auto const cfg = settings::current();
-        if (!cfg.enabled || !cfg.dodge || !actor.hasRuntimeID() || actor.getRuntimeID().rawID != sampled.id ||
-            static_cast<int>(actor.getDimensionId()) != sampled.dimension || actor.getLevel().isClientSide() ||
-            !actor.isAlive() || actor.isSpectator() || !e.source().isReducedByArmorReduction()) return;
+        auto const found = protection(actor, e.source());
+        if (!found) return;
+        auto const& sampled = *found;
+        auto const address = sampled.hostAddress;
         // Preserve the engine event and other side effects. Java sets the
         // new damage to zero only for sources that do not bypass armor.
-        float const amount = e.damage();
+        float const amount = DodgeStrength::original(e.damage(), float(actor.mLastHurt), int(actor.mInvulnerableTime),
+                                                     std::exchange(deadly, 1.f));
         e.damage() = 0.f;
         std::lock_guard lock(guard);
         // A reset or a move may have come in since the window was read.
@@ -78,10 +96,35 @@ void hurt(ll::event::ActorHurtEvent& e) noexcept {
                        float(actor.mLastHurt), int(actor.mInvulnerableTime));
     } catch (...) {}
 }
+
+LL_TYPE_INSTANCE_HOOK(
+    DeadlyHit, ll::memory::HookPriority::Normal, ::Player, &::Player::$_hurt, ::ActorHurtResult,
+    ::ActorDamageSource const& source, float damage, ::HurtParameters const& how
+) {
+    float ratio = 1.f;
+    try {
+        if (damage > 0.f && protection(*this, source)) {
+            float const last = mLastHurt;
+            int const   timer = mInvulnerableTime;
+            float const passed = DodgeStrength::survivable(damage, last, timer, (std::max)(1.f, static_cast<float>(getHealth())));
+            if (passed != damage) {
+                ratio = damage / passed;
+                damage = passed;
+            }
+        }
+    } catch (...) {}
+    auto const outer = std::exchange(deadly, ratio);
+    auto result = origin(source, damage, how);
+    deadly = outer;
+    return result;
+}
+bool deadlyHook{};
 } // namespace
 
 bool start() noexcept {
     try {
+        if (!deadlyHook) deadlyHook = DeadlyHit::hook() >= 0;
+        if (!deadlyHook) return false;
         if (!listener)
             listener = ll::event::EventBus::getInstance().emplaceListener<ll::event::ActorHurtEvent>(
                 hurt, ll::event::EventPriority::Low);
@@ -92,8 +135,9 @@ bool start() noexcept {
 bool stop() noexcept {
     reset();
     try {
+        if (deadlyHook && DeadlyHit::unhook()) deadlyHook = false;
         if (listener && ll::event::EventBus::getInstance().removeListener(listener)) listener.reset();
-        return !listener;
+        return !listener && !deadlyHook;
     } catch (...) { return false; }
 }
 

@@ -1,5 +1,5 @@
 set_project("fABsParcool")
-local version = "0.9.7"
+local version = "0.9.8"
 set_version(version)
 add_rules("mode.debug", "mode.release")
 set_runtimes("MD")

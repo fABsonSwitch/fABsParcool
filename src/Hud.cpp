@@ -139,7 +139,7 @@ struct Panel {
         if(a==fit)tree.fit();
         if(a==unlock){
             auto cfg=settings::current();
-            auto id=tree.purchase(learning::progress(),cfg.enabled && cfg.skillTree);
+            auto id=tree.purchase(learning::progress(),learning::enabled());
             if(id!=Skill::None && learning::request(id))unlockCue=true;
         }
     }
@@ -196,7 +196,7 @@ struct Panel {
         c.fill({sx-2,f.y+3,110,f.h-52},0xff51525f);
         auto p=learning::progress();
         auto cfg=settings::current();
-        bool learn=cfg.enabled && cfg.skillTree;
+        bool learn=learning::enabled();
         c.label({v.x,f.y+2,v.w,16},"ParCool");
         c.label({sx,f.y+3,106,15},!learn?"Learning off":!p.ready?"Waiting for world":
             p.pending?"Learning...":"Levels   "+std::to_string(p.level),0xffc2ff95);
