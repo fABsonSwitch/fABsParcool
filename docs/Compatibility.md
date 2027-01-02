@@ -16,6 +16,12 @@ When both mods are available, call `api->setProvider(ownModule, 1)` with your ow
 
 ParCool stores full paths and acquires a fresh loader reference for each probe. It drops unavailable entries when queried. A provider removed while a query is in progress can still receive that query. A replacement at the same path before the next probe can be discovered, so providers must gate their own active state. The registry survives world resets. No callback pointer survives a probe. This protocol is available to interested providers and makes no assumptions about other mods adopting it.
 
+### Local compatibility check
+
+With ParCool v0.9.7 on Bedrock 1.26.60.05 and LeviLamina 26.60.14, a separate V1 provider blocked the skill menu and cancelled an attached grappling hook. After the provider withdrew, the menu opened and a new cast attached to the same target. The state reader continued to report equipment changes during the veto. Removing the gloves with boots equipped lowered maximum stamina from 2,800 to 2,400. Leaving the world cleared the local snapshot.
+
+The same session included Epic Fight, Skill Trees and Physics Pro v1.0.3, plus Punchy! and Punchy! Moves v0.2.0-beta.6. This check covered local play. TaCZ compatibility has yet to be tested.
+
 ## Sharing third-person animation
 
 The standalone renderer requires a local animation cache. Run `python -B tools/convert_pose.py <jar>` with the supplied ParCool 4.0.2.0 JAR before building. The converter verifies the archive hash and writes `build/pose/PoseData.h`. Keep this generated file private. The standalone adapter draws the primary local player on recognized 17-, 22- and 26-bone player models. It skips first-person and UI draws, remote players and replay.

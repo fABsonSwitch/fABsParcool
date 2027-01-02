@@ -45,7 +45,8 @@ Run across a wall, vault a fence or swing back to safety with a grappling hook. 
 
 - This is an unsigned client preview. Multiplayer, a dedicated server and full Java parity are outside the verified scope.
 - Diagonal exits from cover and slippery surfaces need more testing. A grip may briefly dip when crossing a gap, and landing after a side run can show a slight position difference.
-- A glove can clip slightly into the ground under a trapdoor. With Epic Fight v1.0.3, wearing the gloves increased the opening attack speed of the iron sword and iron greatsword by 10% in local tests. Slim skins, other weapons and combat without Epic Fight need further testing.
+- If gloves clip through the floor under a trapdoor, update [Punchy! Moves to v0.2.0-beta.6](https://github.com/fABsonSwitch/fABsPunchyMoves/releases/tag/v0.2.0-beta.6). We verified clearance while stationary on a standard skin. Crawling continuously and using slim skins still need in-game checks.
+- With Epic Fight v1.0.3, wearing the gloves increased the opening attack speed of the iron sword and iron greatsword by 10% in local tests. Other weapons and combat without Epic Fight need further testing.
 - Advanced grapple swings, unusual zipline layouts, complex corners, pole and bar transitions, dive audio, gear fit with other animation packs and extended performance tests remain open.
 - Epic Fight and Punchy! Moves install separately. Use builds with the pose and dodge interfaces. Older versions can suppress parkour poses. Epic Fight v1.0.3 does not yet include the new Trick Jump interface. Mixed setups with Punchy!, Skill Trees, Physics Pro and other animation mods need further testing.
 - Stronger follow-up hits after Dodge and sound levels still need in-game comparison. Please check switching to the hook while holding Use with custom keybindings.
