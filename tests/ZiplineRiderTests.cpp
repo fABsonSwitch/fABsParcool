@@ -102,7 +102,23 @@ int main() {
     f.held=true;
     assert(r.tick(graph,f));
     assert(!r.tick(Connections{},f));
-    f.feet[0]=16.5;
+    // The first grab has the same inclusive bounds as a continuing ride.
+    for(double direction:{-1.,1.}){
+        Rider inbound;
+        Rider::Frame hook;
+        hook.held=true;
+        hook.feet={direction<0?16.5:.5,80.5-1.98,.5};
+        hook.velocity={.25*direction,0,0};
+        auto goal=inbound.tick(graph,hook);
+        if(!goal || !inbound.endpoints || std::abs((*goal)[0]-hook.feet[0]-.245*direction)>1.e-5){
+            std::fprintf(stderr,"Failed inward grab at x=%g\n",hook.feet[0]);
+            return 1;
+        }
+        hook.feet[0]-=.001*direction;
+        Rider outside;
+        assert(!outside.tick(graph,hook) && !outside.endpoints);
+    }
+    f.feet[0]=16.6;
     assert(!r.tick(graph,f));
     f.feet[0]=.4;
     assert(!r.tick(graph,f));

@@ -62,7 +62,7 @@ struct Rider {
             for(auto const& link:graph.lines) {
                 if(!link.shape.canGrab(f.feet,f.height,f.width,f.velocity[1]))continue;
                 float t=link.shape.parameter(f.feet);
-                if(!(t>=0.f && t<1.f))return {};
+                if(!(t>=0.f && t<=1.f))return {};
                 auto tangent=link.shape.horizontalDirection();
                 tangent[1]=link.shape.slope(t);
                 motion={t,dot(tangent,f.velocity)/grapple::length(tangent)};
