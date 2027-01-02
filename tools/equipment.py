@@ -224,4 +224,4 @@ def validate(files, version):
         raise ValueError("Equipment files differ from the verified conversion")
 
 
-EQUIPMENT_SHA = "21c2ffbcd3b670f9f47211fdbe013eee4580071157e0eb6030318ff6a219057f"
+EQUIPMENT_SHA = "72dc6d3426fa992eb9413d2a53797f127422f17da888fb3ba5c9d61a1aad046a"
