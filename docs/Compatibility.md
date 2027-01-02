@@ -98,4 +98,16 @@ We measured the first swing in local Survival with ParCool 0.9.7. The boots stay
 
 These readings cover the opening swing. Damage, hit timing and multiplayer behaviour require separate checks. ParCool alone leaves Bedrock’s attack timing unchanged.
 
-Gloves and boots stayed visible on the standard model. A separate local test forced Epic Fight’s narrow model for dagger and spear checks. That test covered the model itself. Automatic selection with a slim account skin still needs testing. A piston moved the player through a covered lane for floor-level views of the crawl. Continuous movement using held keys remains unverified.
+### Gear fit during movement
+
+In local Survival, Traceur’s Gloves and Boots stayed visible on the standard model while crawling unarmed and with a dagger. The test used simulated forward input with Punchy! Moves 0.2.0-beta.7 and Epic Fight 1.0.3. The player crawled 10.34 blocks under a one-block ceiling. In three runs with a shorter ceiling, the player stood up once after clearing the edge.
+
+We also checked the narrow model in game by selecting it directly for dagger, spear and crawl tests. Automatic selection with a real slim account still needs testing.
+
+To compare the glove and boot shapes with Epic Fight after a model update, extract both client ZIPs into the same directory and run the following command from the ParCool checkout.
+
+```powershell
+python -B tests/check_traceur_fit.py path/to/fABsParcool path/to/fABsEpicFight
+```
+
+The check compares both forearms and both shins on each rig. It catches incorrect attachment points and model dimensions. Check the moving character in game as well, especially when switching into combat.
