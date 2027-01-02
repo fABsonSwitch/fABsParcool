@@ -74,3 +74,28 @@ Pop-Location
 The fixtures exercise all 1,024 combinations of the ten v1 state flags. To compare the flags and structure offsets directly with the Playback SDK, add `/DPARCOOL_PLAYBACK_SDK_TEST /I"path-to-playback-headers"` to the executable build. The include directory must contain Playback's `abi.h`.
 
 For the Light stamina HUD, supply the local ParCool 4.0.2.0 JAR to `python -B tools/convert_stamina.py <jar>` before compiling. The tool checks the original indexed 9×9 PNG format and writes only the ignored `build/art/StaminaSprites.h`. Keep this generated art private. Run `cl.exe /nologo /std:c++20 /W4 /WX /MD /EHa ../../tests/StaminaBarTests.cpp /FeStaminaBarTests.exe` from the same scratch directory and execute `./StaminaBarTests.exe` to exercise the renderer without the game.
+
+
+## Traceur’s Gloves
+
+Wear the gloves in your chest slot to get the attack speed bonus with Epic Fight 1.0.3. The bonus applies to the weapon attribute before skill and weight adjustments. Holding a spare pair does not stack it.
+
+We measured the first swing in local Survival with ParCool 0.9.7. The boots stayed equipped, and weight remained at 40. The table shows animation speed multipliers rounded by the combat runtime. We used iron weapons where available.
+
+| Weapon | Empty chest slot | Gloves worn |
+|---|---:|---:|
+| Sword | 1.0 | 1.1 |
+| Greatsword | 1.05 | 1.155 |
+| Dagger | 1.0 | 1.1 |
+| Longsword | 1.0 | 1.1 |
+| Spear | 1.0 | 1.1 |
+| Tachi | 1.0 | 1.1 |
+| Uchigatana | 1.0 | 1.1 |
+| Glove | 1.25 | 1.375 |
+| Axe | 0.9 | 0.99 |
+| Trident | 0.991 | 1.09 |
+| Pickaxe | 1.2 | 1.32 |
+
+These readings cover the opening swing. Damage, hit timing and multiplayer behaviour require separate checks. ParCool alone leaves Bedrock’s attack timing unchanged.
+
+Gloves and boots stayed visible on the standard model. A separate local test forced Epic Fight’s narrow model for dagger and spear checks. That test covered the model itself. Automatic selection with a slim account skin still needs testing. A piston moved the player through a covered lane for floor-level views of the crawl. Continuous movement using held keys remains unverified.
