@@ -3,6 +3,8 @@
 #include "GrappleInput.h"
 #include "GrappleCamera.h"
 #include "GrappleAudio.h"
+#include "GrappleBurst.h"
+#include "Interop.h"
 #include <atomic>
 #include <cstring>
 #include "ll/api/mod/NativeMod.h"
@@ -14,6 +16,8 @@
 #include "mc/client/input/Keymapping.h"
 #include "mc/client/options/IOptionRegistry.h"
 #include "mc/client/player/LocalPlayer.h"
+#include "mc/client/renderer/game/LevelRenderer.h"
+#include "mc/client/renderer/game/LevelRendererPlayer.h"
 #include "mc/deps/audio/SoundPlayerInterface.h"
 #include "mc/deps/audio/ServerSoundHandle.h"
 #include "mc/world/level/Level.h"
@@ -93,6 +97,28 @@ struct Blocks {
         return true;
     }
 };
+
+// As in HideAdapter, only this viewer receives the burst. A visual failure
+// must not end the swing.
+void burst(LocalPlayer& p,Blocks& blocks,Point anchor) noexcept {
+    try {
+        IClientInstance& client=p.mClient;
+        if(client.isLeavingGame() || client.getLocalPlayer()!=&p || !p.mLevel ||
+           !p.getLevel().isClientSide() || interop::replaying())return;
+        auto* renderer=client.getLevelRenderer();
+        if(!renderer)return;
+        auto view=renderer->mLevelRendererPlayer.get();
+        if(!view || &view->mLevel!=&p.getLevel())return;
+        auto cell=anchoredCell(anchor,[&](Cell const& c) {
+            BlockPos pos{c[0],c[1],c[2]};
+            return !blocks.loaded(pos) || blocks.source.getBlock(pos).isAir();
+        });
+        if(!cell)return;
+        BlockPos pos{(*cell)[0],(*cell)[1],(*cell)[2]};
+        view->addTerrainParticleEffect(pos,blocks.source.getBlock(pos),nativePoint(anchor),
+                                       catchBurst.count,catchBurst.speed,catchBurst.radius);
+    } catch(...) {}
+}
 
 Grapple action;
 CameraMotion cameraMotion;
@@ -237,6 +263,7 @@ static Result simulate(LocalPlayer& p,Frame const& f) noexcept {
             return {};
         }
         sound.update(p,before,f.actionSounds);
+        if(caught(before,action.phase))burst(p,blocks,action.rope.anchor);
         if(action.phase==Phase::Idle) {if(!show)clearCable();}
         else publishCable(p,action);
         bool active=action.phase!=Phase::Idle,attached=action.phase==Phase::Attached;
