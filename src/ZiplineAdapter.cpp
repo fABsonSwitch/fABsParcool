@@ -9,10 +9,12 @@
 #include "mc/deps/audio/SoundPlayerInterface.h"
 #include "mc/deps/audio/ServerSoundHandle.h"
 #include "mc/deps/audio/PlayingSoundAttributes.h"
+#include "mc/deps/core/math/Color.h"
 #include "mc/deps/nbt/CompoundTagVariant.h"
 #include "mc/world/gamemode/GameMode.h"
 #include "mc/world/gamemode/InteractionResult.h"
 #include "mc/world/item/HandSlot.h"
+#include "mc/world/item/Item.h"
 #include "mc/world/item/ItemStack.h"
 #include "mc/world/level/Level.h"
 #include "mc/world/level/Spawner.h"
@@ -80,24 +82,38 @@ std::optional<bool> powered(ServerPlayer& p,Cell c,Cell face) {
     auto it=nodes.find(pos);
     return it!=nodes.end() && it->second && it->second->getStrength()>0;
 }
+// Empty for an undyed rope, so the default never hides an older colour.
+std::optional<std::uint32_t> dye(ItemStack const& stack) {
+    auto const* item=stack.mItem.get();
+    if(!item || !item->hasCustomColor(stack))return {};
+    auto color=stack.getColor();
+    return color.toARGB()&0xffffff;
+}
 Rope readRope(ItemStack const& stack) {
     Rope rope;
+    auto const dyed=dye(stack);
+    rope.color=ropeColor(dyed,undyedRope);
     if(!stack.mUserData || !stack.mUserData->contains(key,Tag::Type::Compound))return rope;
     auto const& data=stack.mUserData->at(key).get<CompoundTag>();
     auto value=[&](char const* k,int fallback) {
         return data.contains(k,Tag::Type::Int)?data.at(k).get<int>():fallback;
     };
     rope.tension=Tension(std::clamp(value("type",1),0,3));
-    rope.color=std::uint32_t(value("color",5013478))&0xffffff;
+    rope.color=ropeColor(dyed,value("color",undyedRope));
     Cell p{value("x",INT_MAX),value("y",INT_MAX),value("z",INT_MAX)};
     if(validCell(p))rope.anchor=p;
     return rope;
 }
 void writeRope(ItemStack& stack,Rope const& rope) {
-    if(rope.anchor || rope.tension!=Tension::Standard || rope.color!=5013478) {
+    auto const* item=stack.mItem.get();
+    if(item && rope.color!=undyedRope && dye(stack)!=rope.color)item->setColor(stack,mce::Color(uint(rope.color)));
+    // Keep our tag only if the item can't hold the dye. A second copy would
+    // bring the colour back after washing the rope.
+    bool const stored=rope.color!=undyedRope && dye(stack)!=rope.color;
+    if(rope.anchor || rope.tension!=Tension::Standard || stored) {
         CompoundTag data;
         data.putInt("type",int(rope.tension));
-        data.putInt("color",int(rope.color));
+        if(stored)data.putInt("color",int(rope.color));
         if(rope.anchor) {
             auto [x,y,z]=*rope.anchor;
             data.putInt("x",x);

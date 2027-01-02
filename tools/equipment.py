@@ -42,6 +42,8 @@ def names():
     yield from SKILL_ICONS.values()
     yield from SAMPLES.values()
     yield from traceur.names()
+    for item in traceur.GEAR:
+        yield RP+f"textures/items/parcool/{item}_dyed.tga"
     yield from zipline_assets.names()
     yield from (ATTACHMENT, GEOMETRY, GRIP, SOUNDS, ROLLS)
     yield BP+"manifest.json"
@@ -191,6 +193,11 @@ def generate(jar, version):
             atlas[texture] = {"textures": path}
             text.append(token+"="+lang["item.parcool."+item]+"\n")
             out[RP+path+".png"] = z.read("assets/parcool/textures/item/"+item+".png")
+            textures = {"default": texture}
+            if item in traceur.GEAR:
+                textures["dyed"] = texture+"_dyed"
+                atlas[texture+"_dyed"] = {"textures": path+"_dyed.tga"}
+                out[RP+path+"_dyed.tga"] = zipline_assets.dye_icon(zipline_assets.sprite(out[RP+path+".png"]))
             recipe = json.loads(z.read("data/parcool/recipe/"+item+".json"))
             if recipe["type"] != "minecraft:crafting_shaped" or recipe["result"]["id"] != key:
                 raise ValueError(f"Unexpected recipe for {key}")
@@ -209,7 +216,7 @@ def generate(jar, version):
                     "description": {"identifier": key, "menu_category": {"category": "equipment"}},
                     "components": {
                         "minecraft:display_name": {"value": token},
-                        "minecraft:icon": {"textures": {"default": texture}},
+                        "minecraft:icon": {"textures": textures},
                         "minecraft:max_stack_size": 64 if item == "hook" else 1,
                         "minecraft:allow_off_hand": True,
                         **traceur.components(item),
@@ -244,4 +251,4 @@ def validate(files, version):
         raise ValueError("Equipment files differ from the verified conversion")
 
 
-EQUIPMENT_SHA = "4bfbad6e27df3faa4c91a2a61c2b40a3f80be0dd29db207677040535e0c55b65"
+EQUIPMENT_SHA = "3ece7de28cb9fa4e38d0d1425c3820fb0a12b80829ce39e56a35447b9d422e7e"

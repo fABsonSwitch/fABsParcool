@@ -7,6 +7,10 @@
 using namespace parcool::zipline;
 
 int main() {
+    // The item's dye wins over our old tag, and black is a real colour.
+    assert(ropeColor({},undyedRope)==0x4c7fe6 && ropeColor({},0xff00cc)==0xff00cc);
+    assert(ropeColor(0xb02e26,0xff00cc)==0xb02e26 && ropeColor(0,0xff00cc)==0);
+    assert(ropeColor(0xffb02e26,undyedRope)==0xb02e26);
     Connections world;
     Rope rope;
     Hook a{{0,80,0},{1,0,0}}, b{{192,80,0},{-1,0,0}}, c{{30,86,10}};
@@ -70,6 +74,7 @@ int main() {
     assert(world.lines.size()==3 && world.lines[1].tension==Tension::Loose);
     auto saved=serialize(world);
     auto loaded=deserialize(saved);
+    assert(loaded && loaded->lines[0].color==undyedRope && loaded->lines[1].color==0xff00cc);
     assert(loaded && serialize(*loaded)==saved);
     for(std::size_t i=0;i<3;++i) {
         auto const& restored=loaded->lines[i];

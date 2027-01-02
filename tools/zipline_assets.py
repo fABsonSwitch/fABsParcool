@@ -15,7 +15,7 @@ LOOP = RP+"sounds/parcool/zipline.loop.ogg"
 
 
 def names():
-    yield from (ICON, WOOD, CABLE, TERRAIN, LOOP, RP+"blocks.json", BP+"items/zipline_rope.json")
+    yield from (ICON, ICON[:-4]+"_dyed.tga", WOOD, CABLE, TERRAIN, LOOP, RP+"blocks.json", BP+"items/zipline_rope.json")
     for block in HOOKS:
         yield BP+"blocks/"+block+".json"
         yield BP+"loot_tables/blocks/"+block+".json"
@@ -24,21 +24,53 @@ def names():
         yield BP+"recipes/"+recipe+".json"
 
 
-def icon(z):
-    # Both source layers in the pinned JAR use unfiltered 8-bit palette rows.
-    def layer(name):
-        image = z.read("assets/parcool/textures/item/zipline_rope_"+name+".png")
-        chunks = {}
-        pos = 8
-        while pos < len(image):
-            size = int.from_bytes(image[pos:pos+4], "big")
-            chunks[image[pos+4:pos+8]] = image[pos+8:pos+8+size]
-            pos += size+12
-        pixels = zlib.decompress(chunks[b"IDAT"])
-        if len(pixels) != 272 or any(pixels[::17]) or set(chunks[b"tRNS"]) != {0, 255}:
-            raise ValueError("Unexpected rope layer format")
+def sprite(image):
+    """Read the pinned 16 by 16 indexed and grayscale-alpha item sprites."""
+    pos, chunks = 8, {}
+    while pos < len(image):
+        size = int.from_bytes(image[pos:pos+4], "big")
+        chunks[image[pos+4:pos+8]] = image[pos+8:pos+8+size]
+        pos += size+12
+    pixels = zlib.decompress(chunks[b"IDAT"])
+    if len(pixels) == 272 and not any(pixels[::17]) and set(chunks[b"tRNS"]) == {0, 255}:
         palette = chunks[b"PLTE"]
         return [palette[i*3:i*3+3] if chunks[b"tRNS"][i] else b"" for j, i in enumerate(pixels) if j%17]
+    if len(pixels) != 528 or chunks[b"IHDR"][9] != 4:
+        raise ValueError("Unexpected item format")
+    # The boots use two bytes per pixel with Sub, Up and Paeth row filters.
+    result, prev = [], bytes(32)
+    for offset in range(0, len(pixels), 33):
+        row = bytearray(pixels[offset+1:offset+33])
+        kind = pixels[offset]
+        for x, value in enumerate(row):
+            a, b, c = row[x-2] if x >= 2 else 0, prev[x], prev[x-2] if x >= 2 else 0
+            if kind == 4:
+                estimate = a+b-c
+                delta = min((a, b, c), key=lambda v: abs(estimate-v))
+            else:
+                delta = (0, a, b, (a+b)//2)[kind]
+            row[x] = (value+delta) & 255
+        result.extend(bytes([row[x]])*3 if row[x+1] else b"" for x in range(0, 32, 2))
+        prev = row
+    return result
+
+
+def dye_icon(base, overlay=None):
+    """Uncompressed BGRA with the rope fittings kept separate from the dye mask."""
+    data = bytearray(struct.pack("<BBB9xHHBB", 0, 0, 2, 16, 16, 32, 40))
+    for color, fitting in zip(base, overlay or [b""]*256, strict=True):
+        if fitting:
+            data.extend(fitting[::-1]+b"\x00")
+        elif color:
+            data.extend(color[::-1]+b"\xff")
+        else:
+            data.extend(bytes(4))
+    return bytes(data)
+
+
+def icon(z):
+    def layer(name):
+        return sprite(z.read("assets/parcool/textures/item/zipline_rope_"+name+".png"))
 
     def chunk(kind, data):
         return struct.pack(">I", len(data))+kind+data+struct.pack(">I", zlib.crc32(kind+data))
@@ -121,12 +153,17 @@ def generate(z, encode, atlas, text, lang):
         out[BP+"loot_tables/blocks/"+name+".json"] = encode({"pools":[{"rolls":1,"entries":[
             {"type":"item","name":"parcool:"+name}]}]})
         text.append("tile.parcool:"+name+".name="+lang["block.parcool."+name]+"\n")
+    out[ICON[:-4]+"_dyed.tga"] = dye_icon(
+        sprite(z.read("assets/parcool/textures/item/zipline_rope_base.png")),
+        sprite(z.read("assets/parcool/textures/item/zipline_rope_overlay.png")))
+    atlas["parcool_zipline_rope_dyed"] = {"textures": "textures/items/parcool/zipline_rope_dyed.tga"}
     atlas["parcool_zipline_rope"] = {"textures":"textures/items/parcool/zipline_rope"}
     text.append("item.parcool:zipline_rope.name="+lang["item.parcool.zipline_rope"]+"\n")
     out[BP+"items/zipline_rope.json"] = encode({"format_version":"1.21.90","minecraft:item":{
         "description":{"identifier":"parcool:zipline_rope","menu_category":{"category":"equipment"}},
         "components":{"minecraft:display_name":{"value":"item.parcool:zipline_rope.name"},
-                      "minecraft:icon":{"textures":{"default":"parcool_zipline_rope"}},
+                      "minecraft:icon":{"textures":{"default":"parcool_zipline_rope","dyed":"parcool_zipline_rope_dyed"}},
+                      "minecraft:dyeable":{"default_color":"#4c7fe6"},
                       "minecraft:max_stack_size":64}}})
     for name in (*HOOKS, ROPE, "reset_zipline_rope"):
         doc = json.loads(z.read("data/parcool/recipe/"+name+".json"))

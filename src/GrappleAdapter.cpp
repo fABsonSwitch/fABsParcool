@@ -212,7 +212,7 @@ void reset() noexcept {
     cameraMotion={};
     clearCable();
     preview={};
-    controls.sample({});
+    controls.clear();
     action={};
 }
 

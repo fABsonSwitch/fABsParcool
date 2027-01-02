@@ -225,6 +225,23 @@ inline bool stillCovered(Area const& area,std::optional<Point> anchor,Point feet
     return feet.x>area.low.x && feet.x<area.high.x+1. && feet.z>area.low.z && feet.z<area.high.z+1. &&
            feet.y>area.low.y-.125 && feet.y<area.high.y+1.-.01;
 }
+// The host can run the client's first step out of cover inside its own travel,
+// before it handles the exit. Putting it back on the exit point then loses
+// that step for good. Return the point where the step ends. Each horizontal
+// axis must still be at the anchor or exactly where the client's step landed.
+inline std::optional<Point> firstStep(Point held,Point now,Point exit,Point travel) noexcept {
+    if(travel.y>0 || !(std::abs(now.y-held.y)<.125))return {};
+    bool taken=false;
+    auto axis=[&](double from,double at,double start,double step){
+        if(!(std::abs(step)<=.35))return false;
+        bool const same=std::abs(at-from)<.002;
+        bool const moved=std::abs(step)>.005 && std::abs(at-start-step)<.002;
+        taken=taken || (moved && !same);
+        return same || moved;
+    };
+    if(!axis(held.x,now.x,exit.x,travel.x) || !axis(held.z,now.z,exit.z,travel.z) || !taken)return {};
+    return Point{exit.x+travel.x,exit.y,exit.z+travel.z};
+}
 inline void reserveMovement(Input& input) noexcept {
     input.enabled=false;
     input.fastMove=input.forward=input.sprinting=false;

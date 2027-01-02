@@ -337,6 +337,19 @@ std::optional<Exit> leave(Player& p,Exit preferred){
     if(chosen)place(p,destination(area,*chosen));
     return chosen;
 }
+// Keep a first step the host has already spent. Ground drag is the block's
+// friction times .91. In the air or without room, stay on the exit point.
+void follow(Player& p,Point dest,Point travel){
+    auto const pos=feet(p);
+    auto tile=block(p.getDimensionBlockSource(),
+                    {int(std::floor(pos.x)),int(std::floor(pos.y-.5)),int(std::floor(pos.z))});
+    if(!tile || tile->isAir() || !standingRoom(p,dest))return;
+    shift(p,dest);
+    float const drag=float(tile->getBlockType().mFriction)*.91f;
+    auto& v=*p.mBuiltInComponents->mStateVectorComponent->mPosDelta;
+    v.x=float(travel.x)*drag;
+    v.z=float(travel.z)*drag;
+}
 void restore(){
     if(previousView<0)return;
     if(auto c=ll::service::getClientInstance()){
@@ -454,9 +467,14 @@ void host(ServerPlayer& p){
         auto const held=hostAnchor.target();
         if(held)hostAnchor.clear();
         if(returnHost && stillCovered(area,held,feet(p))){
+            auto const before=feet(p);
             auto const confirmed=leave(p,*returnHost);
             if(!confirmed)watch.cancel();
             else if(*confirmed!=*returnHost)returnLocal=confirmed;
+            else if(held){
+                auto const travel=intended.load();
+                if(auto const step=firstStep(*held,before,destination(area,*confirmed),travel))follow(p,*step,travel);
+            }
         }
         if(returnHost)watch.renew();
         protectedActor=nullptr;

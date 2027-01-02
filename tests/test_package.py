@@ -144,6 +144,16 @@ class ClientPackage(unittest.TestCase):
             self.assertEqual(len(shapes), 3)
             self.assertEqual(shapes["geometry.parcool.traceur_held"][0]["binding"],
                              "q.item_slot_to_bone_name(c.item_slot)")
+            atlas = unpack(eq.RP+"textures/item_texture.json")["texture_data"]
+            for item in (*eq.traceur.GEAR, "zipline_rope"):
+                components = unpack(eq.BP+"items/"+item+".json")["minecraft:item"]["components"]
+                key = components["minecraft:icon"]["textures"]["dyed"]
+                icon = archive.read(client.NAME+"/"+eq.RP+atlas[key]["textures"])
+                self.assertEqual(icon[12:17], bytes((16, 0, 16, 0, 32)))
+                self.assertEqual(len(icon), 18+16*16*4)
+                self.assertEqual(set(icon[21::4]), {0, 255})
+            rope = unpack(eq.BP+"items/zipline_rope.json")["minecraft:item"]["components"]
+            self.assertEqual(rope["minecraft:dyeable"], {"default_color": "#4c7fe6"})
             for key, slot, tint, limb, uv, pattern in (
                 ("traceur_boots", "feet", "#e0bd70", "leg", [0, 16], ["l l", "n n"]),
                 ("traceur_gloves", "chest", "#ffdd93", "arm", [40, 16], [" n ", "nln", "nn "]),

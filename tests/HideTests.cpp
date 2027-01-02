@@ -9,6 +9,17 @@ static int checks;
 #define CHECK(...) do { if(!(__VA_ARGS__)){std::printf("failure line %d\n",__LINE__);std::exit(1);}++checks;}while(false)
 int main(){
     {
+        // From strafeP.log. The host accepted the client's first step on X
+        // while still in the hay, so its exit must not take that step back.
+        Point const held{612.5,146,-3517.5},now{612.558,146,-3517.5};
+        Point const exit{612.656,146,-3516.244},travel{-.098,-.0784,0};
+        auto const step=firstStep(held,now,exit,travel);
+        CHECK(step && std::abs(step->x-612.558)<1e-9 && step->y==exit.y && step->z==exit.z);
+        CHECK(!firstStep(held,held,exit,travel)); // Not accepted yet, so it still runs later.
+        CHECK(!firstStep(held,now,exit,{}));      // The client did not move.
+        CHECK(!firstStep(held,{612.4,146,-3517.5},exit,travel)); // A push to somewhere else.
+    }
+    {
         Stride const previous{-.098,-.053508};
         auto const next=previous.resume(-.098,-.151508);
         CHECK(next && std::abs(next->speed+.082723368)<.00001);

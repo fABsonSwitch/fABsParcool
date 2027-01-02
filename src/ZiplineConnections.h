@@ -28,11 +28,16 @@ struct Hook {
     }
 };
 
+inline constexpr std::uint32_t undyedRope=5013478;
 struct Rope {
     std::optional<Cell> anchor;
     Tension tension{Tension::Standard};
-    std::uint32_t color{5013478};
+    std::uint32_t color{undyedRope};
 };
+// The item's own dye wins. Ropes from older versions only have our tag.
+inline constexpr std::uint32_t ropeColor(std::optional<std::uint32_t> dye,int stored) noexcept {
+    return (dye?*dye:std::uint32_t(stored))&0xffffff;
+}
 
 struct Cable {
     Cell first,second;

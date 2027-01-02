@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bitset>
 #include <mutex>
 #include <string_view>
 
@@ -24,11 +25,17 @@ class Controls {
     std::mutex mutex;
     Bindings current;
     bool attacking{}, pressed{}, reeling{};
+    std::bitset<384> held; // Mouse buttons are negative, virtual keys positive.
+
+    bool down(int code) const noexcept {
+        return code && code>=-128 && code<256 && held[std::size_t(code+128)];
+    }
 
 public:
     bool key(int code, bool down) noexcept {
         if (!code) return false;
         std::lock_guard lock(mutex);
+        if (code>=-128 && code<256) held[std::size_t(code+128)]=down;
         if (code==current.attack) {
             if (down && !attacking) pressed=true;
             attacking=down;
@@ -42,12 +49,25 @@ public:
     Sample sample(Bindings next) noexcept {
         std::lock_guard lock(mutex);
         if (next.attack==next.use) next={};
-        if (next.attack!=current.attack) attacking=pressed=false;
-        if (next.use!=current.use) reeling=false;
+        // A key held before the hook was selected still counts as held, but
+        // not as a new press. Rebinding keys starts from nothing.
+        if (next.attack!=current.attack) {
+            pressed=false;
+            attacking=!current.attack && down(next.attack);
+        }
+        if (next.use!=current.use) reeling=!current.use && down(next.use);
         current=next;
         Sample result{pressed,reeling};
         pressed=false;
         return result;
+    }
+
+    // Menus, disabling and leaving the world forget every key.
+    void clear() noexcept {
+        std::lock_guard lock(mutex);
+        current={};
+        held.reset();
+        attacking=pressed=reeling=false;
     }
 };
 } // namespace parcool::hook

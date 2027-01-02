@@ -9,6 +9,7 @@
 #include "PoseGrapple.h"
 #include "PoseZipline.h"
 #include "Interop.h"
+#include "MovesGate.h"
 
 #include "ll/api/memory/Hook.h"
 #include "mc/client/game/IClientInstance.h"
@@ -98,10 +99,9 @@ struct Guard {
 
 bool movesReserved(std::uint64_t actor, int tick) {
     HMODULE moves{};
-    if (!GetModuleHandleExW(0,L"fABsPunchyMoves.dll",&moves)) return false;
-    using Query=std::uint32_t(*)(std::uint32_t,std::uint64_t,std::int32_t) noexcept;
-    auto released=std::bit_cast<Query>(GetProcAddress(moves,"PunchyMoves_ReleaseBodyV1"));
-    bool reserved=!released || released(0,actor,tick)!=1;
+    if (!GetModuleHandleExW(0,interop::movesModule,&moves)) return false;
+    auto release=std::bit_cast<interop::MovesReleaseFn>(GetProcAddress(moves,interop::movesRelease));
+    bool reserved=interop::movesKeepBody(release,actor,tick);
     FreeLibrary(moves);
     return reserved;
 }
