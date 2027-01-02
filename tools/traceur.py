@@ -61,7 +61,7 @@ def attachment(item):
     main = "(c.item_slot == 'main_hand')"
     off = "(c.item_slot == 'off_hand')"
     hand = f"({main} || {off})"
-    layer = "!c.is_first_person && !((c.owning_entity->v.ef_equipment) ?? 0.0)"
+    layer = "!c.is_first_person && !(c.owning_entity->v.ef_equipment)"
     if item == "traceur_gloves":
         chest = "(c.owning_entity->q.is_item_name_any('slot.armor.chest',0,'parcool:traceur_gloves'))"
         main_pair = "(c.owning_entity->q.is_item_name_any('slot.weapon.mainhand',0,'parcool:traceur_gloves'))"

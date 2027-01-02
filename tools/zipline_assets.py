@@ -97,7 +97,8 @@ def block(name):
         variants.append({"condition":"q.block_state('minecraft:cardinal_direction') == 'east' || "
                                       "q.block_state('minecraft:cardinal_direction') == 'west'",
                          "components":{"minecraft:geometry":"geometry.parcool."+name+"_orthogonal"}})
-    return {"format_version":"1.21.90","minecraft:block":{"description":desc,"components":components,
+    # movable requires experiments below 1.21.100, which rejects both hook blocks.
+    return {"format_version":"1.21.100","minecraft:block":{"description":desc,"components":components,
                                                           "permutations":variants}}
 
 

@@ -81,6 +81,24 @@ class ClientPackage(unittest.TestCase):
                 self.assertEqual(archive.read(client.NAME+"/"+name),
                                  (ROOT / "bin" / client.NAME / name).read_bytes())
 
+    def test_hooks_without_experiments(self):
+        import zipline_assets
+        for name in zipline_assets.HOOKS:
+            hook = zipline_assets.block(name)
+            self.assertGreaterEqual(tuple(map(int,hook["format_version"].split("."))), (1,21,100))
+            components = hook["minecraft:block"]["components"]
+            self.assertEqual(components["minecraft:movable"]["movement_type"], "immovable")
+
+    def test_equipment_visibility_fallback(self):
+        import traceur
+        for item in traceur.GEAR:
+            controllers = traceur.attachment(item)["render_controllers"]
+            # A pointer can read a public variable, but cannot contain or be
+            # the left operand of a null-coalescing expression.
+            condition = controllers[0]["controller.render.armor"]
+            self.assertIn("!(c.owning_entity->v.ef_equipment)", condition)
+            self.assertNotIn("??", condition)
+
     @unittest.skipUnless(os.environ.get("PARCOOL_TEST_ZIP"), "provide the compiled client ZIP for release checks")
     def test_traceur_equipment(self):
         eq = client.equipment
