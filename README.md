@@ -1,20 +1,20 @@
-<p align="center"><img src="https://raw.githubusercontent.com/fABsonSwitch/fABsParcool/v0.9.2/fABsParcool.jpg" width="192" alt="fABs’ ParCool"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/fABsonSwitch/fABsParcool/v0.9.3/fABsParcool.jpg" width="192" alt="fABs’ ParCool"></p>
 
 # fABs’ ParCool
 
-**Newest preview** [v0.9.2](https://github.com/fABsonSwitch/fABsParcool/releases/tag/v0.9.2) · No stable release yet
+**Newest preview** [v0.9.3](https://github.com/fABsonSwitch/fABsParcool/releases/tag/v0.9.3) · No stable release yet
 
 Run across a wall, vault a fence or swing back to safety with a grappling hook. This Windows client preview is for **your own locally hosted Bedrock worlds**. Parkour actions stay off when you join a remote server.
 
-[Download v0.9.2 for Windows x64](https://github.com/fABsonSwitch/fABsParcool/releases/download/v0.9.2/fABsParcool-0.9.2-client.zip) · [SHA-256](https://github.com/fABsonSwitch/fABsParcool/releases/download/v0.9.2/fABsParcool-0.9.2-client.zip.sha256)
+[Download v0.9.3 for Windows x64](https://github.com/fABsonSwitch/fABsParcool/releases/download/v0.9.3/fABsParcool-0.9.3-client.zip) · [SHA-256](https://github.com/fABsonSwitch/fABsParcool/releases/download/v0.9.3/fABsParcool-0.9.3-client.zip.sha256)
 
-## Changes in v0.9.2
+## Changes in v0.9.3
 
-- Added movement sounds for Dodge, Vault, Long Jump, Wall Jump, Wall Run, Charge Jump, Hang On, Hang Down, Climb Up and normal Breakfall. Harder landings sound louder.
-- Dive wind now follows your speed and fades out as you leave the dive.
-- Corrected how the local host handles a straight jump from a ledge and vertical movement while rounding a corner.
+- Fixed a case where a second hit of equal strength could hurt you immediately after a successful Dodge. The local host now remembers the strength of the dodged hit without extending its timer.
+- Added the distinct high-pitched anvil sound for a perfect Breakfall. Normal landings still scale with fall distance.
+- Added regression checks for grapple release, pulling in, letting out rope and switching items.
 
-**Clean install check** · Both packs loaded automatically. The skill tree opened with End and closed with Done. The grappling hook appeared in the hotbar.
+**Survival checks** · Controlled hits three and six ticks apart, mirrored wall jumps, ledge holds and a timed hook release were tested on a local host. The damage and movement checks used simulated inputs. On a clean install both packs loaded automatically, the skill tree opened and Traceur gloves and boots appeared on the player. A live mob fight and the final sound mix still need testing.
 
 ## Movement and gear
 
@@ -44,11 +44,12 @@ Run across a wall, vault a fence or swing back to safety with a grappling hook. 
 
 - This is an unsigned client preview. Multiplayer, a dedicated server and full Java parity are outside the verified scope.
 - Leaving cover sideways can cause a small correction. A grip may briefly dip when crossing a gap, and landing after a side run can show a slight position difference.
-- Advanced grapple swings, unusual zipline layouts, wall jumps, complex corners, pole and bar transitions, dive audio, damage timing, gear fit and extended performance tests remain open.
+- Advanced grapple swings, unusual zipline layouts, complex corners, pole and bar transitions, dive audio, gear fit and extended performance tests remain open.
 - Epic Fight and Punchy! Moves install separately. Use builds with the pose and dodge interfaces. Older versions can suppress parkour poses. Epic Fight v1.0.3 does not yet include the new Trick Jump interface. Mixed setups with Punchy!, Skill Trees, Physics Pro and other animation mods need further testing.
-- The separate perfect Breakfall sound is missing. Sound levels and the timing of repeated hits after Dodge still need in-game comparison.
+- Stronger follow-up hits after Dodge and sound levels still need in-game comparison. If you hold Use before selecting the grappling hook, release it and press it again to reel in.
+- Dyeing zipline rope is unavailable. Gear recolouring and extra equipped copies need further testing.
 - ParCool suspends live actions during detected Playback sessions. Recording, seeking, camera behaviour and export still need verification.
 
-**Client SHA-256** `da8f58d6b91e91e2ce39b60bd7be3b0ddb00d0c4013fbde5953d4abdbad2c1f5`
+**Client SHA-256** `0e9f2e31876309bea5c0ad66dd937d443eb7a636bb3953326e154b92cdc03ed2`
 
 [Integration guide](docs/Compatibility.md)

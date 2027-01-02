@@ -1,7 +1,9 @@
 #include "../src/Grapple.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <numbers>
 
 namespace {
 using namespace parcool::grapple;
@@ -165,6 +167,131 @@ void glider() {
         CHECK(!g.step(in,cfg,world) && g.phase==Phase::Idle && g.momentumTicks==0);
     }
 }
+
+// A cast from rest at the origin, one step before the hook lands. Nothing
+// bends the rope here, so its pivot stays at the anchor.
+struct Cast {
+    Rules cfg;
+    World world{};
+    Input in{};
+    Grapple g;
+
+    explicit Cast(Point fromBody) {
+        in.held=true;
+        in.horizontalLook={0,0,1};
+        g.fire(in.aim,Hit{add(attachment(in.feet),fromBody)},cfg);
+        g.ticks=g.duration-1;
+    }
+    double distance() const { return length(sub(attachment(in.feet),g.rope.pivot)); }
+    void run(int ticks) {
+        while (ticks--) {
+            auto move=g.step(in,cfg,world);
+            CHECK(move && g.phase==Phase::Attached);
+            in.feet=add(in.feet,*move);
+        }
+    }
+};
+
+// Java checks the held item first, then jump, then attack.
+void release() {
+    struct Case { bool held,jump,attack,boost; };
+    for (auto const c : {Case{false,false,false,false},Case{false,true,false,false},Case{false,true,true,false},
+                         Case{true,true,false,true},Case{true,true,true,true},Case{true,false,true,false}}) {
+        Cast cast{{0,6,8}};
+        cast.run(5);
+        auto const before=cast.g.velocity;
+        auto const expected=c.boost ? clampSpeed(add(before,{0.,.36,0.}),1.6) : before;
+        CHECK(length(before)>.1);
+        cast.in.held=c.held;
+        cast.in.jumpPressed=c.jump;
+        cast.in.attackPressed=c.attack;
+        CHECK(cast.g.step(cast.in,cast.cfg,cast.world)==expected);
+        CHECK(cast.g.phase==Phase::Idle && cast.g.momentumTicks==30);
+        // The speed carries on, whatever is held now.
+        cast.in.held=cast.in.jumpPressed=cast.in.attackPressed=false;
+        cast.in.aim.velocity=scale(expected,.91);
+        CHECK(cast.g.step(cast.in,cast.cfg,cast.world) && cast.g.momentumTicks==29);
+
+        // In flight, or on the way back after a miss, every one just ends it.
+        for (bool const missed : {false,true}) {
+            Cast flying{{0,0,40}};
+            if (missed) flying.g.target.reset();
+            flying.g.ticks=missed ? flying.g.duration-1 : 3;
+            CHECK(!flying.g.step(flying.in,flying.cfg,flying.world));
+            CHECK(flying.g.phase==(missed ? Phase::Retracting : Phase::Flying));
+            flying.in.held=c.held;
+            flying.in.jumpPressed=c.jump;
+            flying.in.attackPressed=c.attack;
+            CHECK(!flying.g.step(flying.in,flying.cfg,flying.world));
+            CHECK(flying.g.phase==Phase::Idle && flying.g.momentumTicks==0 && flying.world.updates==0);
+        }
+    }
+}
+
+void reeling() {
+    // Straight up the pull is half of gravity, so a still player stays put.
+    Cast hanging{{0,10,0}};
+    hanging.run(20);
+    double const still=hanging.distance();
+    hanging.in.use=true;
+    for (int i=0;i<20;++i) {
+        hanging.run(1);
+        CHECK(hanging.g.pulling && std::abs(hanging.distance()-still)<.01);
+    }
+
+    // Ten degrees up and 20 blocks away, the same key reels in nine blocks.
+    Point const shallow{0,20.*std::sin(std::numbers::pi/18.),20.*std::cos(std::numbers::pi/18.)};
+    Cast idle{shallow},pulled{shallow};
+    pulled.in.use=true;
+    idle.run(20);
+    pulled.run(20);
+    CHECK(!idle.g.pulling && std::abs(idle.distance()-20.)<.1);
+    CHECK(pulled.distance()>10. && pulled.distance()<12.);
+
+    // The pull starts just beyond the shortest rope.
+    for (double const d : {1.5,1.51}) {
+        Grapple g;
+        Rules cfg;
+        Input in{};
+        in.use=true;
+        g.rope.total=3.;
+        auto const up=g.winch(in,cfg,{0,-1,0},{0,-d,0},1./6.);
+        bool const pulls=d>1.5;
+        CHECK(g.pulling==pulls && g.rope.freeLength()==(pulls ? d : 3.));
+        CHECK(std::abs(up[1]-(pulls ? .04 : 0.))<1.e-5 && up[0]==0 && up[2]==0);
+        g.pulling=false;
+        auto const side=g.winch(in,cfg,{1,0,0},{d,0,0},1./6.);
+        CHECK(g.pulling==pulls && std::abs(side[0]+(pulls ? .12 : 0.))<1.e-12);
+    }
+}
+
+void lettingOut() {
+    // The whole rope is at most 48 blocks, including the part around corners.
+    for (double const wrapped : {0.,5.}) {
+        double const limit=48.-wrapped;
+        Cast cast{{0,limit-1.,0}};
+        cast.run(1);
+        cast.g.rope.wrapped=wrapped;
+        cast.g.rope.total+=wrapped;
+        double const old=cast.g.rope.freeLength();
+        cast.in.sneak=true;
+        cast.run(1);
+        CHECK(std::abs(cast.g.rope.freeLength()-old-.35)<1.e-9);
+        for (int i=0;i<20;++i) {
+            cast.run(1);
+            CHECK(cast.g.rope.freeLength()<=limit+1.e-9);
+        }
+        CHECK(std::abs(cast.g.rope.freeLength()-limit)<1.e-9 && !cast.g.pulling);
+    }
+    // A slack rope never gets more than two blocks ahead of the player.
+    Cast slack{{0,0,20}};
+    slack.in.sneak=true;
+    for (int i=0;i<10;++i) {
+        slack.run(1);
+        CHECK(slack.g.rope.freeLength()<=slack.distance()+2.+1.e-9);
+    }
+    CHECK(slack.g.rope.freeLength()<20.05+10*.35-.5);
+}
 }
 
 int main(){
@@ -172,5 +299,8 @@ int main(){
     flight();
     swing();
     glider();
+    release();
+    reeling();
+    lettingOut();
     std::printf("PASS %d grapple targeting, flight, pull, release and momentum checks\n",checks);
 }

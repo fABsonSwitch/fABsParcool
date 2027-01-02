@@ -48,7 +48,7 @@ inline float landingVolume(float distance) noexcept {
     return std::clamp((distance-3.f)/7.f,0.f,1.f);
 }
 // The onStartInClient sounds of ParCool 4.0.2.0. Each plays once per start.
-// A perfect landing uses another sound, which has no verified file here yet.
+// A perfect landing always plays at full volume. Its event holds the anvil gain.
 inline Cues starts(Starts const& s,bool enabled) noexcept {
     Cues out;
     if(!enabled)return out;
@@ -62,6 +62,7 @@ inline Cues starts(Starts const& s,bool enabled) noexcept {
     out.add(s.hangDown,"parcool.action.hang_down");
     out.add(s.climbUp,"parcool.action.climb_up");
     out.add(s.breakfall && !s.perfect,"parcool.action.breakfall",landingVolume(s.fallDistance));
+    out.add(s.breakfall && s.perfect,"parcool.action.breakfall.perfect");
     return out;
 }
 } // namespace parcool::audio

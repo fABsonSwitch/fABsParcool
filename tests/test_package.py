@@ -96,6 +96,8 @@ class ClientPackage(unittest.TestCase):
                    "wall_jump": "steps", "wall_run": "steps_double"}
         source = {"action."+key: {"sounds": ["parcool:action/"+value]} for key, value in samples.items()}
         source.update({"grapple."+key: {"sounds": []} for key in ("shot", "attach", "detach", "cancel")})
+        anvil = {"name": "minecraft:random/anvil_land", "volume": .65, "pitch": 2}
+        source["action.breakfall.perfect"] = {"sounds": [anvil]}
         def build():
             with TemporaryDirectory() as folder:
                 path = Path(folder)/"sounds.zip"
@@ -111,6 +113,12 @@ class ClientPackage(unittest.TestCase):
                 event = events["parcool.action."+key]
                 self.assertEqual(event, {"category": "player", "sounds": ["sounds/parcool/"+value]})
                 self.assertIn(eq.RP+event["sounds"][0]+".ogg", packed)
+        self.assertEqual(events["parcool.action.breakfall.perfect"], {"category": "player", "sounds": [
+            {"name": "sounds/random/anvil_land", "volume": .65, "pitch": 2}]})
+        source["action.breakfall.perfect"]["sounds"] = [dict(anvil, pitch=1)]
+        with self.assertRaises(ValueError):
+            build()
+        source["action.breakfall.perfect"]["sounds"] = [anvil]
         source["action.dodge"]["sounds"] = ["parcool:action/unknown"]
         with self.assertRaises(ValueError):
             build()

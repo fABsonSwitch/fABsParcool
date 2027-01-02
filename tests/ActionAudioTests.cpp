@@ -29,7 +29,10 @@ int main() {
     CHECK(only({.breakfall=true,.fallDistance=6.5f},"parcool.action.breakfall",.5f));
     CHECK(only({.breakfall=true,.fallDistance=40.f},"parcool.action.breakfall"));
     CHECK(!audio::starts({.breakfall=true,.fallDistance=3.f},true).count);
-    CHECK(!audio::starts({.breakfall=true,.perfect=true,.fallDistance=10.f},true).count);
+    // Unlike a normal landing, a perfect one ignores the fall height.
+    for(float fall:{0.f,3.f,10.f,40.f})
+        CHECK(only({.breakfall=true,.perfect=true,.fallDistance=fall},"parcool.action.breakfall.perfect"));
+    CHECK(!audio::starts({.perfect=true,.fallDistance=10.f},true).count);
     CHECK(audio::starts({.dodge=true,.breakfall=true,.fallDistance=10.f},true).count==2);
 
     // A held key gives one sound. Muting does not change the action or its cost.

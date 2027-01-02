@@ -153,6 +153,12 @@ def hook_audio(z):
         if prefix != "parcool:action" or sample not in SAMPLES:
             raise ValueError("Unexpected ParCool action sound")
         events["parcool.action."+action] = {"category": "player", "sounds": ["sounds/parcool/"+sample]}
+    # The perfect landing reuses the vanilla anvil at the JAR's gain and pitch.
+    entry, = source["action.breakfall.perfect"]["sounds"]
+    if entry != {"name": "minecraft:random/anvil_land", "volume": .65, "pitch": 2}:
+        raise ValueError("Unexpected ParCool perfect landing sound")
+    events["parcool.action.breakfall.perfect"] = {"category": "player", "sounds": [
+        {"name": "sounds/random/anvil_land", "volume": entry["volume"], "pitch": entry["pitch"]}]}
     return encode({"format_version": "1.14.0", "sound_definitions": events})
 
 
@@ -238,4 +244,4 @@ def validate(files, version):
         raise ValueError("Equipment files differ from the verified conversion")
 
 
-EQUIPMENT_SHA = "a9becda9a5cf68e880ef8ab01a8eb0f6f3ca9883071c3866d8ec724c48082989"
+EQUIPMENT_SHA = "4bfbad6e27df3faa4c91a2a61c2b40a3f80be0dd29db207677040535e0c55b65"

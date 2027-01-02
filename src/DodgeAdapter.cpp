@@ -1,5 +1,6 @@
 #include "DodgeAdapter.h"
 #include "DodgeEdge.h"
+#include "DodgeStrength.h"
 #include "Settings.h"
 
 #include "ll/api/event/EventBus.h"
@@ -27,6 +28,7 @@ struct Window {
 };
 std::mutex guard;
 Window window;
+DodgeStrength strength;
 ll::event::ListenerPtr listener;
 
 Horizontal clip(LocalPlayer& p, float x, float z) {
@@ -67,7 +69,13 @@ void hurt(ll::event::ActorHurtEvent& e) noexcept {
             !actor.isAlive() || actor.isSpectator() || !e.source().isReducedByArmorReduction()) return;
         // Preserve the engine event and other side effects. Java sets the
         // new damage to zero only for sources that do not bypass armor.
+        float const amount = e.damage();
         e.damage() = 0.f;
+        std::lock_guard lock(guard);
+        // A reset or a move may have come in since the window was read.
+        if (window.id != sampled.id || window.dimension != sampled.dimension || window.hostAddress != address) return;
+        strength.block({sampled.id, address, sampled.dimension, int(actor.mTickCount)}, amount,
+                       float(actor.mLastHurt), int(actor.mInvulnerableTime));
     } catch (...) {}
 }
 } // namespace
@@ -92,6 +100,7 @@ bool stop() noexcept {
 void reset() noexcept {
     std::lock_guard lock(guard);
     window = {};
+    strength.reset();
 }
 
 void local(LocalPlayer& p, Dodge const& action) noexcept {
@@ -101,7 +110,10 @@ void local(LocalPlayer& p, Dodge const& action) noexcept {
         auto const dimension = static_cast<int>(p.getDimensionId());
         {
             std::lock_guard lock(guard);
-            if (window.id != id || window.dimension != dimension) window = {id, dimension};
+            if (window.id != id || window.dimension != dimension) {
+                window = {id, dimension};
+                strength.reset();
+            }
             if (action.started) window.hostTicks = 0;
             window.active = action.protects(false);
         }
@@ -120,8 +132,15 @@ void host(ServerPlayer& p, bool control) noexcept {
         auto const dimension = static_cast<int>(p.getDimensionId());
         bool const available = control && p.isAlive() && !p.isSpectator() && !p.getVehicle();
         std::lock_guard lock(guard);
+        // Changes only the stored strength. The timer and health stay, and
+        // the engine still judges every later hit.
+        auto const address = reinterpret_cast<std::uintptr_t>(static_cast<::Actor*>(&p));
+        if (auto const value = strength.restore({id, address, dimension, int(p.mTickCount)},
+                                                p.isAlive() && !p.isSpectator(), float(p.mLastHurt),
+                                                int(p.mInvulnerableTime)))
+            p.mLastHurt = *value;
         if (!id || window.id != id || window.dimension != dimension) return;
-        window.hostAddress = available ? reinterpret_cast<std::uintptr_t>(static_cast<::Actor*>(&p)) : 0;
+        window.hostAddress = available ? address : 0;
         if (!available) window.active = false;
         if (window.active && window.hostTicks <= Dodge::protectedTicks) ++window.hostTicks;
     } catch (...) { reset(); }
