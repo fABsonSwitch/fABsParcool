@@ -5,6 +5,9 @@
 using namespace parcool::grapple;
 int main(){
     Point zero{},forward{0,0,1},up{0,1,0};
+    assert(faceNormal(zero,up,forward)[0]==1.);
+    assert(faceNormal(zero,zero,forward)==up);
+    assert(faceNormal(zero,scale(forward,1.e-4),scale(up,1.e-4))[0]<-.999);
     assert(length(sub(handOrigin(zero,forward,up),{-.3,-.28,.45}))<1.e-8);
     assert(length(sub(shoulderOrigin(zero,forward),{-.22,1.4,.1}))<1.e-8);
     RopeMotion motion;
@@ -40,6 +43,13 @@ int main(){
         auto last=mesh.first.side;
         mesh.build(path);
         assert(i==-500 || dot(last,mesh.first.side)>.999);
+        for(auto const* batch:{&mesh.cable,&mesh.tip}){
+            assert(batch->size()%3==0);
+            for(std::size_t k=0;k<batch->size();k+=3){
+                auto n=faceNormal((*batch)[k].pos,(*batch)[k+1].pos,(*batch)[k+2].pos);
+                assert(std::abs(dot(n,n)-1.)<1.e-8);
+            }
+        }
         for(auto const& v:mesh.cable) {
             assert(std::isfinite(dot(v.pos,v.pos)));
             assert(0<=v.v && v.v<=1 && 0<=v.u && v.u<=1);

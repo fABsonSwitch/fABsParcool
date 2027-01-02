@@ -39,6 +39,13 @@ struct RopeVertex {
     float u,v,shade;
 };
 
+// A tapered rope can end in a triangle with two identical vertices.
+inline Point faceNormal(Point a,Point b,Point c) {
+    auto n=cross(sub(b,a),sub(c,a));
+    auto squared=dot(n,n);
+    return squared>1.e-24 ? scale(n,1./std::sqrt(squared)) : Point{0.,1.,0.};
+}
+
 // Transport the previous cross section along the curve, including across frames.
 // A fixed world up vector would flip the texture on almost vertical swings.
 struct RopeFrame {

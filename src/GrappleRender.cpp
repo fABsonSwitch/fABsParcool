@@ -114,23 +114,32 @@ template<class V> Point unpack(V const& p){return {p.x,p.y,p.z};}
 bool submit(BaseActorRenderContext& ctx,Point eye,char const* path,std::span<RopeVertex const> data,
             std::uint32_t tint=0xffffff) {
     if(data.empty())return true;
+    if(data.size()%3)return false;
     auto& screen=ctx.mScreenContext;
     auto service=screen.tessellator.mBufferResourceService.lock();
     auto group=ctx.mClientInstance.getTextureGroup();
     if(!group || !service)return false;
     auto texture=group->getTexture(::ResourceLocation{Core::PathView(path)},false,{},cg::TextureSetLayerType::Color);
     if(!texture.mClientTexture || texture.mClientTexture->mIsMissingTexture==IsMissingTexture::Yes)return false;
-    mce::MaterialPtr material(mce::RenderMaterialGroup::common(),HashedString("particles_alpha"));
+    // The common particle shader receives black lighting in the live deferred
+    // block-entity pass. Use the active entity material with a normal and tint.
+    constexpr char const* name="item_in_hand_entity_alphatest_one_sided_color";
+    mce::MaterialPtr material(mce::RenderMaterialGroup::switchable(),HashedString(name));
     auto const& info=material.mRenderMaterialInfoPtr.get();
-    if(!info || !info->mPtr || info->mHashedName->getString()!="particles_alpha")return false;
+    if(!info || !info->mPtr || info->mHashedName->getString()!=name)return false;
     Tessellator local(service);
     float r=((tint>>16)&255)/255.f,g=((tint>>8)&255)/255.f,b=(tint&255)/255.f;
     local.begin({},mce::PrimitiveMode::TriangleList,int(data.size()),false);
-    for(auto const& v:data) {
-        auto p=sub(v.pos,eye);
-        local.mNextUV[0]->emplace(v.u,v.v);
-        local.color(r*v.shade,g*v.shade,b*v.shade,1.f);
-        local.vertex(float(p[0]),float(p[1]),float(p[2]));
+    for(std::size_t i=0;i<data.size();i+=3) {
+        auto n=faceNormal(data[i].pos,data[i+1].pos,data[i+2].pos);
+        glm::vec3 normal{float(n[0]),float(n[1]),float(n[2])};
+        for(auto const& v:data.subspan(i,3)) {
+            auto p=sub(v.pos,eye);
+            local.mNextUV[0]->emplace(v.u,v.v);
+            local.mNextNormal->emplace(normal,0.f);
+            local.color(r*v.shade,g*v.shade,b*v.shade,1.f);
+            local.vertex(float(p[0]),float(p[1]),float(p[2]));
+        }
     }
     if(local.mCount!=data.size())return false;
     using Binding=std::variant<std::monostate,mce::TexturePtr,mce::ClientTexture,mce::ServerTexture>;
