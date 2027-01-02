@@ -88,12 +88,12 @@ struct LedgeScan {
 
     // A prediction replay can advance gravity once between grip samples.
     // Recheck the original surface at the new horizontal position. Never
-    // extend the reach of a first grab, switch walls or accept a stale grip.
+    // extend the reach of a first grab or accept a stale grip. Turning a corner
+    // keeps one side of the wall, so it may coincide with that step.
     template<class Query, class Friction>
     static std::optional<HangState> follow(Box body, Direction d, HangState const& previous,
                                            Query&& query, Friction&& friction) {
-        if (!d || d.x != previous.direction.x || d.z != previous.direction.z ||
-            d.protrusion != previous.direction.protrusion) return {};
+        if (!d || d.x * previous.direction.x + d.z * previous.direction.z <= 0) return {};
         double const top = previous.handBoundingBox.min[1] + previous.yCollisionDistance;
         double const gap = top - getGrabbingHandAABB(body,d).min[1];
         if (!(gap > 0. && gap <= .079)) return {};

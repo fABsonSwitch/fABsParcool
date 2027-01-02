@@ -27,6 +27,10 @@ GRIP = RP+"animations/parcool.grappling_hook.animation.json"
 ROLLS = RP+"animations/parcool.epic.rolls.animation.json"
 ROLL_DIGEST = "0c41db51881da7833072c6531793ab8149ab99ca54a0cc236990331199c2b66d"
 SOUNDS = RP+"sounds/sound_definitions.json"
+# One-shot start sounds whose samples are in the ParCool JAR.
+ACTION_SOUNDS = ("breakfall", "charge_jump", "climb_up", "dodge", "hang_down", "hang_on", "long_jump", "vault",
+                 "wall_jump", "wall_run")
+SAMPLES = {k: RP+"sounds/parcool/"+k+".ogg" for k in ("breakfall", "grabbing", "steps", "steps_double", "vault")}
 SKILL_KEYS = """breakfall castaway charge_jump climb_up crawl dive dodge fast_run fast_swim hang_down
 hang_on hide_in_block horizontal_wall_run long_jump pole_climb skydive slide slide_down trick_jump
 vault wall_jump wall_run""".split()
@@ -36,6 +40,7 @@ SKILL_DIGEST = "3a3fcad232e03f7f80e550a64c134bceaddb7f0af2d194438bd504bec7dda554
 
 def names():
     yield from SKILL_ICONS.values()
+    yield from SAMPLES.values()
     yield from traceur.names()
     yield from zipline_assets.names()
     yield from (ATTACHMENT, GEOMETRY, GRIP, SOUNDS, ROLLS)
@@ -138,9 +143,16 @@ def hook_audio(z):
             sounds.append(sound)
         events["parcool."+event] = {"category": "player", "sounds": sounds}
     events["parcool.grapple.swing"] = {"category": "player", "sounds": ["sounds/elytra/elytra_loop"]}
+    events["parcool.action.dive"] = {"category":"player","sounds":["sounds/elytra/elytra_loop"]}
     events["parcool.action.ride_zipline"] = {"category":"player","sounds":["sounds/parcool/zipline.loop"]}
     events["parcool.zipline.set"] = {"category":"block","sounds":["sounds/leashknot/place"+str(i) for i in (1,2,3)]}
     events["parcool.zipline.remove"] = {"category":"block","sounds":["sounds/mob/sheep/shear"]}
+    for action in ACTION_SOUNDS:
+        entry, = source["action."+action]["sounds"]
+        prefix, sample = entry.rsplit("/", 1)
+        if prefix != "parcool:action" or sample not in SAMPLES:
+            raise ValueError("Unexpected ParCool action sound")
+        events["parcool.action."+action] = {"category": "player", "sounds": ["sounds/parcool/"+sample]}
     return encode({"format_version": "1.14.0", "sound_definitions": events})
 
 
@@ -159,6 +171,8 @@ def generate(jar, version):
         out.update(traceur.generate(z, encode))
         out.update(held_hook(z))
         out[SOUNDS] = hook_audio(z)
+        for sample, path in SAMPLES.items():
+            out[path] = z.read("assets/parcool/sounds/action/"+sample+".ogg")
         for texture in ROPE_TEXTURES:
             out[RP+"textures/parcool/"+texture+".png"] = z.read("assets/parcool/textures/"+texture+".png")
         lang = json.loads(z.read("assets/parcool/lang/en_us.json"))
@@ -224,4 +238,4 @@ def validate(files, version):
         raise ValueError("Equipment files differ from the verified conversion")
 
 
-EQUIPMENT_SHA = "72dc6d3426fa992eb9413d2a53797f127422f17da888fb3ba5c9d61a1aad046a"
+EQUIPMENT_SHA = "a9becda9a5cf68e880ef8ab01a8eb0f6f3ca9883071c3866d8ec724c48082989"

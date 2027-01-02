@@ -175,6 +175,80 @@ int main(int argc,char** argv) {
     frame.crawl=true;
     tick();
     CHECK(d.doing && d.inAir);
+    // Skydive cancel, restart and lean. Start one from a long fall.
+    auto skydive=[&](double speed){
+        d.reset();
+        input={};
+        frame={.dy=speed,.allowDive=true,.allowSky=true};
+        for(int i=0;i<6;++i)tick();
+        frame.crawl=true;
+        tick();
+        frame.crawl=false;
+        CHECK(d.doing && d.inAir && d.sky && !d.leanForward && !d.leanLeft);
+    };
+    auto run=[&](int ticks){while(ticks-->0)tick();};
+    // One press cancels and a held key never restarts it. A new press works
+    // from the third tick after the cancel, and an early one is not stored.
+    for(int gap:{2,3,4}){
+        skydive(-1.);
+        frame.left=1;
+        run(12);
+        CHECK(d.leanLeft==10);
+        frame.jump=true;
+        tick();
+        CHECK(d.doing && !d.sky);
+        run(gap==4?20:0);
+        CHECK(d.doing && !d.sky);
+        frame.jump=false;
+        run(gap-1);
+        frame.jump=true;
+        tick();
+        CHECK(d.doing && d.sky==(gap!=2));
+        if(d.sky)CHECK(d.leanLeft==1 && !d.leanForward); // not the old lean
+        run(20);
+        CHECK(d.doing && d.sky==(gap!=2));
+    }
+    // Each side builds to ten, turns without a jump and returns to zero.
+    for(int side:{1,-1}){
+        skydive(-1.);
+        frame.left=float(side);
+        for(int i=1;i<=12;++i){tick();CHECK(d.leanLeft==side*(std::min)(i,10) && !d.leanForward);}
+        frame.left=float(-side);
+        tick();
+        CHECK(d.leanLeft==side*9);
+        run(19);
+        CHECK(d.leanLeft==-side*10);
+        frame.left=0;
+        for(int i=9;i>=0;--i){tick();CHECK(d.leanLeft==-side*i);}
+        run(3);
+        CHECK(!d.leanLeft);
+        frame.forward=float(-side);
+        frame.left=float(side);
+        run(4);
+        CHECK(d.leanForward==-side*4 && d.leanLeft==side*4);
+        frame.forward=0;
+        run(2);
+        CHECK(d.leanForward==-side*2 && d.leanLeft==side*6);
+    }
+    // Losing the permission ends Skydive alone. Landing ends both.
+    skydive(-1.);
+    frame.allowSky=false;
+    tick();
+    CHECK(d.doing && !d.sky);
+    skydive(-1.);
+    frame.left=1;
+    run(5);
+    input.onGround=true;
+    tick();
+    CHECK(!d.doing && !d.sky);
+    // The first slowed tick at full falling speed is the closest to Dive's limit.
+    skydive(-3.92f);
+    for(int i=0;i<60;++i){
+        frame.dy=Dive::vertical(float((float(frame.dy)-.08)*.98));
+        tick();
+        CHECK(d.doing && d.sky);
+    }
+    CHECK(frame.dy>-1.8);
     JumpStack stack{};
     render::Jumps event{.diving=true,.airDive=true,.sky=true,.diveInitial=.42f,
                         .divePrevious=-.7f,.diveCurrent=-.8f,.leanLeft=-1.f};

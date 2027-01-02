@@ -147,6 +147,17 @@ int main() {
     CHECK(TravelStep::airDrag(.7f,0.f)==0.f);
     CHECK(TravelStep::airDrag(.7f,-.2f)==-.2f);
     CHECK(TravelStep::airDrag(.7f,.9f)==.9f);
+    // Long Jump, Castaway and the short climb jump queue one launch.
+    for(int i=0;i<16;++i){
+        bool const leap=i&1,ledge=i&2,rope=i&4,held=i&8;
+        CHECK(TravelStep::launches(leap,ledge,rope,held)==(i>=1 && i<=3));
+    }
+    // The short climb jump from a live run. The host already stands at the
+    // takeoff point, takes the rise once and never again from higher up.
+    TravelStep hop{613.7f,146.2187f,-3520.5f,0,0,false,true,.5523f};
+    CHECK(!hop.take(613.7f,146.0648f,-3520.5f) && !hop.consumed);
+    CHECK(hop.take(613.7f,146.2187f,-3520.5f) && hop.launch && hop.dy==.5523f);
+    CHECK(!hop.take(613.7f,146.2187f,-3520.5f) && !hop.take(613.7f,146.771f,-3520.5f));
     TravelStep path{0,146.615f,0,0,.376f,false,false,.331f,true};
     CHECK(std::abs(path.pathRise(146.947f)+.001f)<.0001f);
     CHECK(path.pathRise(146.615f)==path.dy);

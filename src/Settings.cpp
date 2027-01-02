@@ -83,7 +83,7 @@ Toggle toggles[]{
     {"grappleTarget", "Grapple target", "Show where the hook will land, including targets found by aim assist.", &Config::grappleTarget},
     {"zipline", "Ride zipline", "Hold Grab while airborne near a cable. Jump or release Grab to let go.", &Config::zipline},
     {"damageWithoutGlove", "Friction damage without gloves", "Take friction damage on wall slides and powered ziplines unless you wear or hold Traceur's Gloves.", &Config::damageWithoutGlove},
-    {"actionSounds", "Action sounds", "Play grappling hook and zipline sounds.", &Config::actionSounds},
+    {"actionSounds", "Action sounds", "Play movement, grappling hook and zipline sounds.", &Config::actionSounds},
     {"superSprint", "Super sprint", "Allow actions that depend on sprint timing. Fast run controls your speed.", &Config::superSprint},
     {"enableActionsWithSprint", "Use regular sprint for actions",
      "Use regular sprint instead of fast run for super sprint timing.", &Config::enableActionsWithSprint},

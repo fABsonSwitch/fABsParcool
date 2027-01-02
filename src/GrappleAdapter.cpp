@@ -3,6 +3,7 @@
 #include "GrappleInput.h"
 #include "GrappleCamera.h"
 #include "GrappleAudio.h"
+#include "ActionAudio.h"
 #include "GrappleBurst.h"
 #include "Interop.h"
 #include <atomic>
@@ -185,7 +186,8 @@ struct SwingLoop {
             ++starts;
         } catch(...) {++errors;stop();}
     }
-} sound,zipSound;
+} sound,zipSound,diveSound;
+audio::DiveLoop diveWind;
 
 Bindings bindings(LocalPlayer& p) {
     auto layout=p.mClient.getOptions().getCurrentKeyboardRemapping();
@@ -294,11 +296,17 @@ Result local(LocalPlayer& p,Frame const& f) noexcept {
     }
     return result;
 }
+void diveAudio(LocalPlayer* player,bool diving,std::array<double,3> const& delta) noexcept {
+    if(diveWind.tick(player!=nullptr,diving,delta))
+        diveSound.loop(*player,"parcool.action.dive",{diveWind.volume,1.f});
+    else diveSound.stop();
+}
 void ziplineAudio(LocalPlayer* player,float volume) noexcept {
     if(player)zipSound.loop(*player,"parcool.action.ride_zipline",{volume,1.f});
     else zipSound.stop();
 }
 bool stopAudio() noexcept {
+    diveAudio(nullptr,false,{});
     zipSound.stop();
     sound.stop();
     try {
@@ -306,6 +314,6 @@ bool stopAudio() noexcept {
             "Grapple audio cues {}, cancels {}, wind starts {}, stops {}, samples {}, errors {}",
             sound.cues,sound.misses,sound.starts,sound.stops,sound.updates.load(),sound.errors);
     }catch(...){}
-    return !sound.handle.has_value() && !zipSound.handle.has_value();
+    return !diveSound.handle.has_value() && !sound.handle.has_value() && !zipSound.handle.has_value();
 }
 } // namespace parcool::hook

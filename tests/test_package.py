@@ -89,6 +89,32 @@ class ClientPackage(unittest.TestCase):
             components = hook["minecraft:block"]["components"]
             self.assertEqual(components["minecraft:movable"]["movement_type"], "immovable")
 
+    def test_action_sounds(self):
+        eq = client.equipment
+        samples = {"breakfall": "breakfall", "charge_jump": "steps", "climb_up": "steps_double", "dodge": "steps",
+                   "hang_down": "grabbing", "hang_on": "grabbing", "long_jump": "steps", "vault": "vault",
+                   "wall_jump": "steps", "wall_run": "steps_double"}
+        source = {"action."+key: {"sounds": ["parcool:action/"+value]} for key, value in samples.items()}
+        source.update({"grapple."+key: {"sounds": []} for key in ("shot", "attach", "detach", "cancel")})
+        def build():
+            with TemporaryDirectory() as folder:
+                path = Path(folder)/"sounds.zip"
+                with ZipFile(path, "w") as z:
+                    z.writestr("assets/parcool/sounds.json", json.dumps(source))
+                with ZipFile(path) as z:
+                    return json.loads(eq.hook_audio(z))["sound_definitions"]
+        events = build()
+        self.assertEqual(events["parcool.action.dive"]["sounds"], ["sounds/elytra/elytra_loop"])
+        packed = set(eq.names())
+        for key, value in samples.items():
+            with self.subTest(action=key):
+                event = events["parcool.action."+key]
+                self.assertEqual(event, {"category": "player", "sounds": ["sounds/parcool/"+value]})
+                self.assertIn(eq.RP+event["sounds"][0]+".ogg", packed)
+        source["action.dodge"]["sounds"] = ["parcool:action/unknown"]
+        with self.assertRaises(ValueError):
+            build()
+
     def test_equipment_visibility_fallback(self):
         import traceur
         for item in traceur.GEAR:

@@ -16,6 +16,12 @@ struct TravelStep {
         return !cable || (fresh && !travelled);
     }
 
+    // A takeoff belongs to the exact point where the client chose it. A rope
+    // or a fixed grip replaces that step.
+    static constexpr bool launches(bool leap, bool ledge, bool rope, bool held) noexcept {
+        return (leap || ledge) && !rope && !held;
+    }
+
     // A vault is defined by absolute move points. Subtract only a small
     // prediction error. A teleport or a knockback cancels the correction.
     constexpr float pathRise(float here) const noexcept {

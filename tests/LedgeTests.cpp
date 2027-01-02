@@ -1,4 +1,5 @@
 #include "../src/Ledge.h"
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 
@@ -57,6 +58,39 @@ int main(){
         CHECK(!probe(.0784));
         wallBox.max[1]=1.;
         CHECK(!probe(.0784));
+    }
+    // The same gravity step while the grip turns an outer or inner corner.
+    for(bool outer:{true,false}){
+        std::array<Box,2> walls=outer
+            ? std::array<Box,2>{Box{{-2.,-3.,.3},{-.35,2.,1.3}},Box{{-2.,-3.,.3},{-.35,2.,1.3}}}
+            : std::array<Box,2>{Box{{-2.,-3.,.3},{2.,2.,1.3}},Box{{-1.3,-3.,-2.},{-.3,2.,2.}}};
+        auto query=[&](Box const&){return std::span<Box const>(walls);};
+        auto friction=[](Vec const&){return std::optional<float>{.6f};};
+        auto occupied=[&](Box const& b){
+            for(auto const& wall:walls){
+                bool hit=true;
+                for(int i=0;i<3;++i)hit&=b.min[i]<wall.max[i]-1.e-7 && b.max[i]>wall.min[i]+1.e-7;
+                if(hit)return true;
+            }
+            return false;
+        };
+        Box b=body;
+        b.min[1]-=.025; b.max[1]-=.025;
+        auto const turn=Wall::adjacent(b,occupied);
+        CHECK(turn.x==-1 && turn.z==1 && turn.protrusion==outer);
+        CHECK(LedgeScan::scan(b,turn,query,friction).has_value());
+        b.min[1]-=.0784; b.max[1]-=.0784;
+        CHECK(!LedgeScan::scan(b,turn,query,friction));
+        auto const grip=LedgeScan::follow(b,turn,contact,query,friction);
+        CHECK(grip && grip->direction.x==-1 && std::abs(grip->yCollisionDistance-.0784)<1.e-6);
+        // Around the corner, but never straight to an unrelated or opposite wall.
+        auto old=contact;
+        old.direction={1,0};
+        CHECK(!LedgeScan::follow(b,turn,old,query,friction));
+        old.direction={1,-1};
+        CHECK(!LedgeScan::follow(b,turn,old,query,friction));
+        for(auto& wall:walls)wall.max[1]=1.99;
+        CHECK(!LedgeScan::follow(b,turn,contact,query,friction));
     }
     // Run the two state machines in Client.cpp order. Epic ParCool vetoes
     // Climb Up when a permitted Wall Jump can start on the same press.

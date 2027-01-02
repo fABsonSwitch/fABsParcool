@@ -1,4 +1,6 @@
 #include "Hud.h"
+#include "ActionAudio.h"
+#include <numbers>
 #include "CrawlAdapter.h"
 #include "ChargeJump.h"
 #include "LongJump.h"
@@ -62,6 +64,11 @@
 #include "mc/world/attribute/SharedAttributes.h"
 #include "mc/world/level/Level.h"
 #include "mc/comprehensive/ParticleType.h"
+#include "mc/deps/audio/SoundPlayerInterface.h"
+#include "mc/deps/audio/ServerSoundHandle.h"
+#include "mc/deps/audio/PlayingSoundAttributes.h"
+#include "mc/world/level/BlockSource.h"
+#include "mc/world/level/block/Block.h"
 #include "mc/world/effect/MobEffectInstance.h"
 #include <Windows.h>
 #include <algorithm>
@@ -138,6 +145,7 @@ void resetMotion(){
     motion.reset();
     rider={};
     hook::ziplineAudio(nullptr,0);
+    hook::diveAudio(nullptr,false,{});
     hook::reset();
     sprint.reset();
     charge.reset();
@@ -262,6 +270,7 @@ void local(LocalPlayer& p) {
             host.zipline=host.powered=false;
             rider.stop();
             hook::ziplineAudio(nullptr,0);
+            hook::diveAudio(nullptr,false,{});
             dodge::reset();
             fall::reset();
             host.control=false;
@@ -330,6 +339,7 @@ void local(LocalPlayer& p) {
     auto dimension=int(p.getDimensionId());
     Motion state;
     render::Jumps jumps;
+    audio::Starts sounds;
     std::optional<zipline::Rider::Dust> cableDust;
     {
         std::lock_guard lock(simulation);
@@ -500,6 +510,7 @@ void local(LocalPlayer& p) {
                   takeoff,leap.started,!inCover && !wasOnLedge && !cablePoint && !rope.active && cfg.dive && has(Skill::Dive) && !impulse.active &&
                   (input.onGround || !p.isUnderLiquid(SharedTypes::v1_26_20::MaterialType::Lava)),
                   cfg.skydive && has(Skill::Skydive)},[&](bool air){return obstacle::diveClear(p,air);});
+        hook::diveAudio(cfg.actionSounds && input.enabled?&p:nullptr,dive.doing,moved);
         jumps.diving=dive.doing;
         jumps.airDive=dive.inAir;
         jumps.diveInitial=dive.initial;
@@ -673,6 +684,20 @@ void local(LocalPlayer& p) {
         jumps.chargeJump=charge.finished && charge.jumpTriggered;
         jumps.oldCharge=charge.progress(0);
         jumps.charge=charge.progress(1);
+        sounds.dodge=dodgeState.started;
+        sounds.vault=vault.started && !vault.yielded;
+        sounds.longJump=leap.started;
+        sounds.wallJump=wall.jumped;
+        sounds.wallRun=wall.ran;
+        sounds.chargeJump=charge.started;
+        // A ledge start is a new grip, a climb or a castaway. Java has no
+        // sound for the castaway.
+        sounds.hangOn=ledgeState.started && ledgeState.exit.type==LedgeExit::Type::None;
+        sounds.climbUp=ledgeState.climbing() && ledgeState.started;
+        sounds.hangDown=barState.started;
+        sounds.breakfall=landing.started;
+        sounds.perfect=landing.perfect;
+        sounds.fallDistance=landing.distance;
         if(rope.velocity && !cablePoint && !host.ledgePoint && (rope.attached || (!impulse.active && !landing.active && !slide.doing && !dodgeState.doing))){
             auto const& d=*rope.velocity;
             impulse={true,true,float(d[0]),float(d[1]),float(d[2])};
@@ -691,9 +716,9 @@ void local(LocalPlayer& p) {
         bool const wholeStep=!host.hookMotion && (gripOwns || pathOwns || groundStep);
         // Queue the takeoff at the position where the client chose it. An
         // integrated host may already be about to travel from this point.
-        // A backward ledge release also applies its launch just once.
-        bool const castLaunch=grip.launch && ledgeState.exit.type==LedgeExit::Type::Castaway;
-        bool const launch=(leap.started || castLaunch) && impulse.active && !host.hookMotion && !gripOwns;
+        // Every ledge release, backward or straight up, also launches just once.
+        bool const launch=impulse.active &&
+                          TravelStep::launches(leap.started,grip.launch,host.hookMotion,gripOwns);
         if(impulse.active)impulse.apply(p);
         bool const vaultStep=pathOwns && vault.doing && !vault.yielded && !gripOwns && !host.hookMotion;
         // A cable has a moving target. Deliver all three axes to travel when
@@ -723,6 +748,21 @@ void local(LocalPlayer& p) {
     // Epic ParCool maps only flips. Stride leaves the combat gait alone.
     if(jumps.trick==TrickJump::Type::Forward || jumps.trick==TrickJump::Type::Back)
         interop::combatFlip(id,int(p.getDimensionId()),combat,jumps.trick==TrickJump::Type::Back);
+    if(cfg.actionSounds && sounds.wallRun){
+        // Java skips the sound when the block one step ahead is air.
+        auto const at=p.getFeetPos();
+        double const yaw=double(p.getRotation().y)*(std::numbers::pi/180.);
+        BlockPos const ahead{int(std::floor(at.x-std::sin(yaw))),int(std::floor(at.y+.1)),
+                             int(std::floor(at.z+std::cos(yaw)))};
+        auto& world=p.getDimensionBlockSource();
+        sounds.wallRun=world.hasChunksAt(ahead,0,false) && !world.getBlock(ahead).isAir();
+    }
+    if(auto const cues=audio::starts(sounds,cfg.actionSounds);cues.count){
+        try{
+            auto player=p.getLevel().getSoundPlayer();
+            for(auto const& cue:cues)player->play(cue.event,p.getPosition(),cue.volume,cue.pitch,std::nullopt);
+        }catch(...){}
+    }
     if(cableDust){
         auto asVec=[](zipline::Point const& a){return ::Vec3{float(a[0]),float(a[1]),float(a[2])};};
         p.getLevel().addParticle(::ParticleType::RedDust,asVec(cableDust->position),
